@@ -5,6 +5,7 @@ import { setUpBoardsDialog } from './boards-dialog.js';
 import { Camera } from './camera.js';
 import { GroupTools } from './group-tools.js';
 import { contentBounds, headerSpace } from './group-view.js';
+import { History } from './history.js';
 import { importFiles } from './importer.js';
 import { attachInput } from './input.js';
 import { Pictures } from './pictures.js';
@@ -25,6 +26,8 @@ const fitButton = $('#fit-button');
 const multiButton = $('#multi-button');
 const groupButton = $('#group-button');
 const deleteButton = $('#delete-button');
+const undoButton = $('#undo-button');
+const redoButton = $('#redo-button');
 const fileInput = $('#file-input');
 const emptyHint = $('#empty-hint');
 const message = $('#message');
@@ -36,6 +39,8 @@ const board = new Board();
 const camera = new Camera();
 const selection = new Selection(board);
 const pictures = new Pictures();
+const pointers = new Map(); // 今キャンバスに触れている指など（input.js が出し入れする）
+const history = new History({ board, pictures, isBusy: () => pointers.size > 0 });
 const renderer = new Renderer(canvas);
 const groupTools = new GroupTools({
   palette: $('#group-palette'),
@@ -49,6 +54,7 @@ const workspace = new Workspace({
   camera,
   selection,
   pictures,
+  history,
   storage: new Storage(),
   notify,
 });
@@ -64,6 +70,8 @@ function refresh() {
   groupButton.textContent = groupId ? 'グループ解除' : 'グループ化';
   groupButton.disabled = items.length < 2;
   deleteButton.disabled = items.length === 0;
+  undoButton.disabled = !isReady || !history.canUndo;
+  redoButton.disabled = !isReady || !history.canRedo;
   emptyHint.hidden = !workspace.current || board.items.length > 0;
   if (workspace.current) document.title = `${workspace.current.name} - 参考画像ボード`;
 }
@@ -102,9 +110,12 @@ function showArea(bounds, maxScale) {
   camera.fit(bounds, area, maxScale);
 }
 
+let isReady = false; // 画像の読み込み中などは false
 function setReady(ready) {
+  isReady = ready;
   addButton.disabled = !ready;
   boardsButton.disabled = !ready;
+  requestRefresh();
 }
 
 /** 画像を今のボードに加える。isShared は「共有」から届いた画像のとき true。 */
@@ -136,11 +147,16 @@ async function addFiles(files, { isShared = false } = {}) {
 function deleteSelected() {
   const { items } = selection;
   if (items.length === 0) return;
-  // 取り消しができないので、何枚もまとめて消すときは確かめる
-  if (items.length > 1 && !confirm(`${items.length}枚の画像を削除しますか？元には戻せません。`)) return;
-  board.remove(items);
+  board.remove(items); // 絵は「元に戻す」のために残る。要らなくなったら history.js が手放す
   selection.clear();
-  for (const { id } of items) pictures.delete(id);
+  notify(`${items.length}枚を削除しました。「元に戻す」を押すと戻ります。`);
+}
+
+/** 元に戻す・やり直す。step は 'undo' か 'redo'。 */
+function travel(step) {
+  if (!isReady || !history[step]()) return;
+  selection.refresh();
+  notify(''); // 「削除しました」などの古いお知らせを残さない
 }
 
 function toggleMulti() {
@@ -179,10 +195,17 @@ fitButton.addEventListener('click', () => {
 multiButton.addEventListener('click', toggleMulti);
 groupButton.addEventListener('click', toggleGroup);
 deleteButton.addEventListener('click', deleteSelected);
+undoButton.addEventListener('click', () => travel('undo'));
+redoButton.addEventListener('click', () => travel('redo'));
 window.addEventListener('keydown', (event) => {
-  // 一覧を開いているときや、名前を書いているときの Delete で、画像が消えないようにする
-  if (event.key !== 'Delete' || boardsDialog.open || event.target.matches('[type="text"]')) return;
-  deleteSelected();
+  // 一覧を開いているときや、名前を書いているときのキーで、ボードが変わらないようにする
+  if (boardsDialog.open || event.target.matches('[type="text"]')) return;
+  if (event.key === 'Delete') deleteSelected();
+  if (!event.ctrlKey && !event.metaKey) return;
+  const key = event.key.toLowerCase();
+  if (key !== 'z' && key !== 'y') return;
+  event.preventDefault();
+  travel(key === 'y' || event.shiftKey ? 'redo' : 'undo');
 });
 setUpBoardsDialog({ dialog: boardsDialog, openButton: boardsButton, workspace, notify });
 
@@ -210,9 +233,13 @@ function onChange() {
 }
 
 onResize();
-attachInput({ canvas, camera, board, selection, groupTools });
-board.onChange = onChange;
+attachInput({ canvas, camera, board, selection, groupTools, pointers, onEnd: () => history.schedule() });
+board.onChange = () => {
+  history.schedule();
+  onChange();
+};
 camera.onChange = onChange;
+history.onChange = requestRefresh;
 selection.onChange = requestRefresh; // 何を選んでいるかは保存しない
 pictures.onLoad = requestRefresh;
 pictures.onUpgrade = () => workspace.markChanged();
@@ -221,7 +248,7 @@ setReady(true);
 refresh();
 
 if (location.hash === '#share-failed') {
-  history.replaceState(null, '', './');
+  window.history.replaceState(null, '', './');
   notify('共有された画像を受け取れませんでした。枚数を減らして、もう一度試してください。');
 }
 await addFiles(await takeSharedFiles(), { isShared: true });

@@ -46,6 +46,15 @@ export class Selection {
     this.#set([]);
   }
 
+  /** 「元に戻す」などでボードの中身が入れ替わったあと、選び方のつじつまを合わせる。 */
+  refresh() {
+    const { items } = this;
+    this.isSolo &&= items.length === 1 && items[0].groupId !== null;
+    const selected = this.isSolo ? items : this.#wholeUnits();
+    this.#ids = new Set(selected.map((item) => item.id));
+    this.onChange();
+  }
+
   /** その画像（グループならその全部）だけを選ぶ。 */
   select(item) {
     this.#set(this.board.unitOf(item));

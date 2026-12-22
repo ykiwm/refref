@@ -23,9 +23,17 @@ export class Board {
     this.onChange = () => {};
   }
 
-  /** 中身をまるごと入れ替える（保存したボードを開くとき）。 */
+  /** 今の中身の写し。あとで replace に渡すと、この時点に戻る。 */
+  snapshot() {
+    return {
+      items: this.items.map((item) => ({ ...item })),
+      groups: this.groups.map((group) => ({ ...group })),
+    };
+  }
+
+  /** 中身をまるごと入れ替える（保存したボードを開くときや、元に戻すとき）。 */
   replace(items, groups = []) {
-    this.items = items.toSorted((a, b) => a.z - b.z);
+    this.items = items.map((item) => ({ ...item })).sort((a, b) => a.z - b.z);
     this.#groups = new Map(groups.map((group) => [group.id, { ...group }]));
     // 名前や色を持つ前に作ったグループには、ここで付ける
     for (const { groupId } of this.items) {

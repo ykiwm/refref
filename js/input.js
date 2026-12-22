@@ -32,8 +32,11 @@ const DOUBLE_TAP_TIME = 400;
 // 画像はこれより小さくできない（長いほうの辺の長さ・ボード座標）
 const MIN_SIDE = 8;
 
-export function attachInput({ canvas, camera, board, selection, groupTools }) {
-  const pointers = new Map(); // 今触れている指など：pointerId → 画面座標
+/**
+ * pointers は、今触れている指などの一覧（pointerId → 画面座標）。空の Map を渡すと、ここで出し入れする。
+ * onEnd は、すべての指が離れて操作が終わったときに呼ばれる。
+ */
+export function attachInput({ canvas, camera, board, selection, groupTools, pointers, onEnd }) {
   let gesture = null; // 今している操作
   let lastTap = { target: null, time: -Infinity }; // 直前に軽く押した画像かグループ
 
@@ -240,6 +243,7 @@ export function attachInput({ canvas, camera, board, selection, groupTools }) {
     pointers.delete(pointerId);
     if (pointers.size === 0) {
       gesture = null;
+      onEnd();
     } else if (pointers.size === 1) {
       // 2本指のうち1本が離れた：残った指でそのままキャンバスを動かせる。
       // 離すときの小さな揺れでずれないよう、もう一度「様子見」から始める

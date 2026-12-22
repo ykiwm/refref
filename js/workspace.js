@@ -12,8 +12,8 @@ export class Workspace {
   #timer = null;
   #queue = Promise.resolve();
 
-  constructor({ board, camera, selection, pictures, storage, notify }) {
-    Object.assign(this, { board, camera, selection, pictures, storage, notify });
+  constructor({ board, camera, selection, pictures, history, storage, notify }) {
+    Object.assign(this, { board, camera, selection, pictures, history, storage, notify });
     this.current = null; // 開いているボードの { id, name, revision }
   }
 
@@ -97,16 +97,11 @@ export class Workspace {
   async #save() {
     if (!this.#dirty || !this.current) return true;
     this.#dirty = false;
-    const newPictures = this.pictures.unsaved();
-    const record = {
-      ...this.current,
-      items: this.board.items.map((item) => ({ ...item })),
-      groups: this.board.groups.map((group) => ({ ...group })),
-      view: this.camera.view,
-    };
+    const record = { ...this.current, ...this.board.snapshot(), view: this.camera.view };
+    const pictures = this.pictures.dataOf(record.items.map((item) => item.id));
     try {
-      this.current.revision = await this.storage.save(record, newPictures);
-      this.pictures.markSaved(newPictures);
+      this.current.revision = await this.storage.save(record, this.pictures.unsaved(pictures));
+      this.pictures.markSaved(pictures);
       return true;
     } catch (error) {
       if (error instanceof ConflictError) {
@@ -138,6 +133,7 @@ export class Workspace {
     this.pictures.replace(pictures);
     this.board.replace(record.items, record.groups);
     this.selection.clear();
+    this.history.reset();
     this.camera.view = record.view;
     this.#dirty = false; // 開いただけなので、保存し直す必要はない
     localStorage.setItem(LAST_BOARD_KEY, record.id);

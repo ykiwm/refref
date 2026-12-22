@@ -21,7 +21,7 @@ const MEMORY_BUDGET = 256 * 1024 * 1024; // 段階1以上の絵に使うメモ�
 
 export class Pictures {
   #entries = new Map(); // id → { data, bitmaps, ... }（makeEntry を参照）
-  #unsaved = new Set(); // まだ保存していない絵の id
+  #saved = new Map(); // 保管庫に入っている絵：id → その data
   #frame = 0; // 今が何回目の描画か
   #loading = { light: 0, heavy: 0 }; // 今読み込んでいる数
 
@@ -35,30 +35,42 @@ export class Pictures {
     const entry = makeEntry(data);
     entry.bitmaps[0] = { bitmap, usedAt: this.#frame };
     this.#entries.set(id, entry);
-    this.#unsaved.add(id);
   }
 
-  delete(id) {
-    const entry = this.#entries.get(id);
-    if (entry) release(entry);
-    this.#entries.delete(id);
-    this.#unsaved.delete(id);
+  /** ids にない絵を手放す。ボードから消した絵も、「元に戻す」で戻せる間は ids に入っている。 */
+  keepOnly(ids) {
+    for (const [id, entry] of this.#entries) {
+      if (ids.has(id)) continue;
+      release(entry);
+      this.#entries.delete(id);
+    }
   }
 
   /** 中身をまるごと、保存済みの絵に入れ替える（ボードを開くとき）。絵は後から裏で読む。 */
   replace(saved) {
     for (const entry of this.#entries.values()) release(entry);
     this.#entries = new Map(saved.map(({ id, ...data }) => [id, makeEntry(data)]));
-    this.#unsaved.clear();
+    this.#saved = this.dataOf(this.#entries.keys());
   }
 
-  /** まだ保存していない絵の一覧。 */
-  unsaved() {
-    return [...this.#unsaved].map((id) => ({ id, ...this.#entries.get(id).data }));
+  // ---- 保存。保管庫には、ボードに並んでいる絵だけを入れる ----
+  // 消した画像の絵は保管庫からも消えるので、「元に戻す」で戻ったら、もう一度書き込む
+
+  /** 保存するデータの一覧（id → data）。 */
+  dataOf(ids) {
+    const data = new Map();
+    for (const id of ids) if (this.#entries.has(id)) data.set(id, this.#entries.get(id).data);
+    return data;
   }
 
-  markSaved(saved) {
-    for (const { id } of saved) this.#unsaved.delete(id);
+  /** dataOf の結果のうち、まだ保管庫にない絵や、縮小版を作り足した絵。 */
+  unsaved(data) {
+    return [...data].filter(([id, it]) => this.#saved.get(id) !== it).map(([id, it]) => ({ id, ...it }));
+  }
+
+  /** 保管庫の中身が、ちょうど data のとおりになった。 */
+  markSaved(data) {
+    this.#saved = data;
   }
 
   // ---- 描画。renderer.js が beginFrame → get を画像の数だけ → endFrame の順に呼ぶ ----
@@ -133,7 +145,6 @@ export class Pictures {
         bitmap = prepared.bitmap;
         if (isCurrent()) {
           entry.data = prepared.data;
-          this.#unsaved.add(id);
           this.onUpgrade();
         }
       }

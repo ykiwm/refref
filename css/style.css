@@ -112,6 +112,11 @@ button:active:not(:disabled) {
   color: #10202c;
 }
 
+/* 折り返しても、2つが別々の行に分かれないようにする */
+#toolbar .pair {
+  display: flex;
+}
+
 /* 「グループ化」と「グループ解除」で文字が変わっても、幅が変わらないようにする */
 #group-button {
   min-width: 128px;
@@ -170,6 +175,17 @@ button:active:not(:disabled) {
   padding-right: 12px;
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+/* タブレットを縦に持っても、ボタンが1行に収まるように */
+@media (max-width: 900px) {
+  #toolbar button {
+    padding: 0 12px;
+  }
+
+  #group-button {
+    min-width: 120px;
+  }
 }
 
 @media (max-width: 480px) {
