@@ -31,7 +31,7 @@ export class Renderer {
     this.canvas.height = Math.round(this.height * this.pixelRatio);
   }
 
-  draw(camera, board, selection, pictures) {
+  draw(camera, board, selection, pictures, animations) {
     const { context } = this;
     context.setTransform(this.pixelRatio, 0, 0, this.pixelRatio, 0, 0);
     context.fillStyle = this.background;
@@ -42,14 +42,18 @@ export class Renderer {
     for (const group of groups) this.#drawPanel(camera.rectToScreen(panelOf(board, group)), group);
 
     pictures.beginFrame();
+    animations.beginFrame();
     for (const item of board.items) {
       const rect = camera.rectToScreen(item);
       if (!this.#isVisible(rect)) continue;
-      const picture = pictures.get(item.id, Math.max(rect.width, rect.height) * this.pixelRatio);
+      const picture =
+        animations.get(item) ??
+        pictures.get(item.id, Math.max(rect.width, rect.height) * this.pixelRatio);
       if (picture) this.#drawPicture(picture, rect);
       else this.#drawMissing(rect);
     }
     pictures.endFrame();
+    animations.endFrame();
 
     for (const group of groups) {
       const header = headerOf(board, group, camera);
@@ -133,7 +137,8 @@ export class Renderer {
 
   #drawPicture({ bitmap, isOriginal }, rect) {
     const { context } = this;
-    context.imageSmoothingEnabled = !isOriginal || rect.width / bitmap.width < CRISP_FROM;
+    const width = bitmap.displayWidth ?? bitmap.width; // 動く画像のコマは、欄の名前が違う
+    context.imageSmoothingEnabled = !isOriginal || rect.width / width < CRISP_FROM;
     context.imageSmoothingQuality = 'medium';
     context.drawImage(bitmap, rect.x, rect.y, rect.width, rect.height);
   }

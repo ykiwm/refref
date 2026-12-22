@@ -1,5 +1,6 @@
 // 入口：部品を作ってつなぎ合わせる。
 
+import { Animations } from './animations.js';
 import { BackupError, makeBackup, readBackup } from './backup.js';
 import { Board } from './board.js';
 import { setUpBoardsDialog } from './boards-dialog.js';
@@ -30,6 +31,8 @@ const deleteButton = $('#delete-button');
 const undoButton = $('#undo-button');
 const redoButton = $('#redo-button');
 const fileInput = $('#file-input');
+const playBar = $('#play-bar');
+const playButton = $('#play-button');
 const emptyHint = $('#empty-hint');
 const message = $('#message');
 
@@ -40,6 +43,7 @@ const board = new Board();
 const camera = new Camera();
 const selection = new Selection(board);
 const pictures = new Pictures();
+const animations = new Animations();
 const pointers = new Map(); // 今キャンバスに触れている指など（input.js が出し入れする）
 const history = new History({ board, pictures, isBusy: () => pointers.size > 0 });
 const renderer = new Renderer(canvas);
@@ -62,8 +66,13 @@ const workspace = new Workspace({
 
 // ---- 画面の更新 ----
 
+function draw() {
+  renderer.draw(camera, board, selection, pictures, animations);
+}
+
 function refresh() {
-  renderer.draw(camera, board, selection, pictures);
+  animations.watch(board.items, pictures);
+  draw();
   zoomBar.show(camera.scale);
   groupTools.place();
   const { items, groupId } = selection;
@@ -73,18 +82,31 @@ function refresh() {
   deleteButton.disabled = items.length === 0;
   undoButton.disabled = !isReady || !history.canUndo;
   redoButton.disabled = !isReady || !history.canRedo;
+  const { items: playable, isAll } = playTargets();
+  playBar.hidden = playable.length === 0;
+  playButton.textContent = (isAll ? 'すべて' : '') + (isPlaying(playable) ? '停止' : '再生');
   emptyHint.hidden = !workspace.current || board.items.length > 0;
   if (workspace.current) document.title = `${workspace.current.name} - 参考画像ボード`;
 }
 
 // 何度変わっても、描き直しは画面の書き換え1回につき1度だけにまとめる
-let refreshRequested = false;
+let drawRequested = false;
+let needsRefresh = false;
 function requestRefresh() {
-  if (refreshRequested) return;
-  refreshRequested = true;
+  needsRefresh = true;
+  requestDraw();
+}
+
+/** キャンバスだけを描き直す。動く画像のコマが変わっただけのときは、ボタンなどに触れずに済ませる。 */
+function requestDraw() {
+  if (drawRequested) return;
+  drawRequested = true;
   requestAnimationFrame(() => {
-    refreshRequested = false;
-    refresh();
+    drawRequested = false;
+    const isFull = needsRefresh;
+    needsRefresh = false;
+    if (isFull) refresh();
+    else draw();
   });
 }
 
@@ -213,6 +235,27 @@ function travel(step) {
   notify(''); // 「削除しました」などの古いお知らせを残さない
 }
 
+/** 再生・停止の相手：選んでいる中の動く画像。1枚も選んでいなければ、ボードの動く画像すべて。 */
+function playTargets() {
+  const isAnimated = (item) => animations.isAnimated(item);
+  const selected = selection.items.filter(isAnimated);
+  if (selected.length > 0) return { items: selected, isAll: false };
+  return { items: board.items.filter(isAnimated), isAll: true };
+}
+
+function isPlaying(items) {
+  return items.some((item) => item.stillFrame === null);
+}
+
+function togglePlay() {
+  const { items } = playTargets();
+  if (items.length === 0) return;
+  const willStop = isPlaying(items);
+  // すでに止めている画像は、止めたコマのままにする
+  const changed = items.filter((item) => (item.stillFrame === null) === willStop);
+  board.setStillFrames(changed.map((item) => [item, willStop ? animations.frameOf(item) : null]));
+}
+
 function toggleMulti() {
   selection.setMulti(!selection.isMulti);
   notify(selection.isMulti ? '画像を順に押すか、なぞって囲むと、まとめて選べます。' : '');
@@ -249,12 +292,15 @@ fitButton.addEventListener('click', () => {
 multiButton.addEventListener('click', toggleMulti);
 groupButton.addEventListener('click', toggleGroup);
 deleteButton.addEventListener('click', deleteSelected);
+playButton.addEventListener('click', togglePlay);
 undoButton.addEventListener('click', () => travel('undo'));
 redoButton.addEventListener('click', () => travel('redo'));
 window.addEventListener('keydown', (event) => {
   // 一覧を開いているときや、名前を書いているときのキーで、ボードが変わらないようにする
   if (boardsDialog.open || event.target.matches('[type="text"]')) return;
   if (event.key === 'Delete') deleteSelected();
+  // ボタンを選んでいるときのスペースキーは、そのボタンを押すのに使われる
+  if (event.key === ' ' && event.target === document.body) togglePlay();
   if (!event.ctrlKey && !event.metaKey) return;
   const key = event.key.toLowerCase();
   if (key !== 'z' && key !== 'y') return;
@@ -303,6 +349,8 @@ camera.onChange = onChange;
 history.onChange = requestRefresh;
 selection.onChange = requestRefresh; // 何を選んでいるかは保存しない
 pictures.onLoad = requestRefresh;
+animations.onFrame = requestDraw;
+animations.onFound = requestRefresh;
 pictures.onUpgrade = () => workspace.markChanged();
 await workspace.start();
 setReady(true);

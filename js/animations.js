@@ -1,0 +1,283 @@
+// 動く画像（GIF・動くWebP・APNG）の再生。
+//
+// コマは全部をためておくとメモリを使いすぎるので、「今のコマ」と「次のコマ」だけを持つ。
+// 動かすのは画面に写っているものだけ。写らなくなったら手放す。
+//
+// 止めているかどうかは、画像のデータの stillFrame（board.js）が持つ：
+//   null … 再生中   数 … そのコマ（0から数える）で止めている
+//
+// ブラウザにコマを取り出す機能（ImageDecoder）がなければ、これまでどおり止まった絵になる。
+
+import { animatedTypeOf } from './animated-type.js';
+
+const CAN_PLAY = 'ImageDecoder' in window;
+const MAX_CHECKS = 6; // 動く画像かどうかを、同時に調べる数
+const MEMORY_BUDGET = 256 * 1024 * 1024; // 再生に使うメモリの目安（バイト）
+const FRAMES_IN_MEMORY = 4; // 1枚を再生する間にメモリに載る、おおよそのコマ数
+const RELEASE_AFTER = 3000; // 写らなくなってから手放すまで（ミリ秒）
+
+export class Animations {
+  #entries = new Map(); // 画像の id → { blob, type, bytes, player, ... }
+  #frame = 0; // 今が何回目の描画か
+  #checking = 0;
+  #isTicking = false;
+
+  constructor() {
+    this.onFrame = () => {}; // コマが変わったので、描き直してほしい
+    this.onFound = () => {}; // 動く画像が見つかった
+  }
+
+  /** ボードの画像の一覧に合わせる。初めて見る画像は、動く画像かどうかを裏で調べる。 */
+  watch(items, pictures) {
+    if (!CAN_PLAY) return;
+    const data = pictures.dataOf(items.map((item) => item.id));
+    for (const [id, entry] of this.#entries) {
+      if (data.has(id)) continue;
+      entry.player?.close();
+      this.#entries.delete(id);
+    }
+    for (const [id, { blob, width = 0, height = 0 }] of data) {
+      const entry = this.#entries.get(id);
+      const bytes = width * height * 4 * FRAMES_IN_MEMORY + blob.size;
+      if (entry) entry.bytes = bytes;
+      else this.#entries.set(id, { blob, bytes, type: undefined, item: null, player: null, seenAt: -1, seenTime: 0 });
+    }
+    this.#checkNext();
+  }
+
+  isAnimated(item) {
+    return Boolean(this.#entries.get(item.id)?.type);
+  }
+
+  /** 今写しているコマの番号。 */
+  frameOf(item) {
+    return this.#entries.get(item.id)?.player?.index ?? item.stillFrame ?? 0;
+  }
+
+  // type は、undefined（まだ調べていない）→ 'image/gif' など（動く）か null（動かない）
+  #checkNext() {
+    for (const entry of this.#entries.values()) {
+      if (this.#checking >= MAX_CHECKS) return;
+      if (entry.type !== undefined || entry.isChecking) continue;
+      entry.isChecking = true;
+      this.#checking++;
+      animatedTypeOf(entry.blob)
+        .catch((error) => {
+          console.warn(error);
+          return null;
+        })
+        .then((type) => {
+          entry.type = type;
+          this.#checking--;
+          if (type) this.onFound();
+          this.#checkNext();
+        });
+    }
+  }
+
+  // ---- 描画。renderer.js が beginFrame → get を写っている画像の数だけ → endFrame の順に呼ぶ ----
+
+  beginFrame() {
+    this.#frame++;
+  }
+
+  /** 今のコマを { bitmap, isOriginal } で返す。動かない画像や、まだ用意できていなければ null。 */
+  get(item) {
+    const entry = this.#entries.get(item.id);
+    if (!entry?.type) return null;
+    entry.seenAt = this.#frame;
+    entry.item = item;
+    const bitmap = entry.player?.image;
+    return bitmap ? { bitmap, isOriginal: true } : null;
+  }
+
+  endFrame() {
+    const now = performance.now();
+    for (const entry of this.#entries.values()) {
+      if (this.#isSeen(entry)) entry.seenTime = now;
+      else if (entry.player && now - entry.seenTime > RELEASE_AFTER) this.#release(entry);
+    }
+    for (const entry of this.#entries.values()) {
+      if (!entry.type || !this.#isSeen(entry)) continue;
+      // 1コマ目で止まっているなら、pictures.js の絵で足りる
+      const { stillFrame } = entry.item;
+      if (!entry.player && stillFrame !== 0) this.#open(entry);
+      entry.player?.follow(stillFrame);
+    }
+    this.#startTicking();
+  }
+
+  #isSeen(entry) {
+    return entry.seenAt === this.#frame;
+  }
+
+  /** 再生の用意をする。メモリの目安を超えるなら、空くまで待つ（その間は止まった絵で描く）。 */
+  #open(entry) {
+    const opened = [...this.#entries.values()].filter((other) => other.player);
+    let total = opened.reduce((sum, { bytes }) => sum + bytes, entry.bytes);
+    for (const other of opened) {
+      if (total <= MEMORY_BUDGET) break;
+      if (this.#isSeen(other)) continue;
+      total -= other.bytes;
+      this.#release(other);
+    }
+    // 1枚だけで目安を超える大きな画像は、ほかに何も再生していなければ動かす
+    if (total > MEMORY_BUDGET && total > entry.bytes) return;
+
+    entry.player = new Player(entry.blob, entry.type, {
+      onImage: () => {
+        if (this.#isSeen(entry)) this.onFrame();
+      },
+      onFail: (error) => {
+        console.warn('再生できなかった画像:', error);
+        this.#release(entry);
+        entry.type = null;
+        this.onFound();
+      },
+    });
+  }
+
+  #release(entry) {
+    entry.player.close();
+    entry.player = null;
+  }
+
+  // 画面の書き換えのたびに、コマを進める時刻かどうかを見る。動いているものがなければ休む
+  #startTicking() {
+    if (this.#isTicking || !this.#playing().length) return;
+    this.#isTicking = true;
+    requestAnimationFrame(() => {
+      this.#isTicking = false;
+      const now = performance.now();
+      const changed = this.#playing().filter((player) => player.tick(now));
+      if (changed.length) this.onFrame();
+      this.#startTicking();
+    });
+  }
+
+  #playing() {
+    return [...this.#entries.values()]
+      .filter((entry) => entry.player && entry.item.stillFrame === null && this.#isSeen(entry))
+      .map((entry) => entry.player);
+  }
+}
+
+/** 動く画像1枚の再生係。 */
+class Player {
+  image = null; // 今のコマの絵
+  index = 0; // 今のコマの番号
+  #next = null; // 次のコマの絵。再生中に先回りして用意しておく
+  #count = 0;
+  #still = null;
+  #dueAt = 0; // 次のコマに進む時刻
+  #decoder = null;
+  #isLoading = false;
+  #isClosed = false;
+
+  constructor(blob, type, { onImage, onFail }) {
+    this.onImage = onImage;
+    this.onFail = onFail;
+    this.#open(blob, type).catch((error) => this.#fail(error));
+  }
+
+  async #open(blob, type) {
+    const data = await blob.arrayBuffer();
+    if (this.#isClosed) return;
+    this.#decoder = new ImageDecoder({ data, type });
+    await this.#decoder.tracks.ready;
+    await this.#decoder.completed;
+    this.#count = this.#decoder.tracks.selectedTrack.frameCount;
+    if (this.#count < 2) throw new Error('コマが1つしかない');
+    this.#load();
+  }
+
+  /** still の指示（null なら再生、数ならそのコマで止まる）に従う。 */
+  follow(still) {
+    if (still === this.#still) return;
+    this.#still = still;
+    if (still === null) this.#dueAt = performance.now() + durationOf(this.image);
+    this.#load();
+  }
+
+  /** 時刻が来ていたら次のコマに進む。進んだら true。 */
+  tick(now) {
+    if (!this.#next || now < this.#dueAt) return false;
+    const next = this.#next;
+    this.#next = null;
+    this.#show(next, this.#nextIndex);
+    // 用意が間に合わずに遅れたときは、早送りで追いつこうとせず、そこから数え直す
+    const isLate = now - this.#dueAt > 100;
+    this.#dueAt = (isLate ? now : this.#dueAt) + durationOf(next);
+    this.#load();
+    return true;
+  }
+
+  close() {
+    this.#isClosed = true;
+    this.#decoder?.close();
+    this.image?.close();
+    this.#next?.close();
+    this.image = null;
+    this.#next = null;
+  }
+
+  get #nextIndex() {
+    return (this.index + 1) % this.#count;
+  }
+
+  /** 次に取り出すべきコマの番号。足りていれば null。 */
+  #wanted() {
+    if (this.#still !== null) {
+      const still = Math.min(this.#still, this.#count - 1);
+      return this.image && this.index === still ? null : still;
+    }
+    if (!this.image) return this.index;
+    return this.#next ? null : this.#nextIndex;
+  }
+
+  async #load() {
+    if (!this.#count || this.#isLoading || this.#isClosed) return;
+    const wanted = this.#wanted();
+    if (wanted === null) return;
+    this.#isLoading = true;
+    try {
+      const { image } = await this.#decoder.decode({ frameIndex: wanted });
+      if (this.#isClosed || this.#wanted() !== wanted) {
+        image.close(); // 待っている間に、再生と停止が切り替わった
+      } else if (this.#still === null && this.image) {
+        this.#next = image;
+      } else {
+        this.#next?.close();
+        this.#next = null;
+        this.#show(image, wanted);
+        this.#dueAt = performance.now() + durationOf(image);
+        this.onImage();
+      }
+    } catch (error) {
+      if (wanted < 2) {
+        this.#fail(error);
+        return;
+      }
+      this.#count = wanted; // 途中で切れたファイル。取り出せた所までをくり返す
+    } finally {
+      this.#isLoading = false;
+    }
+    this.#load();
+  }
+
+  #show(image, index) {
+    this.image?.close();
+    this.image = image;
+    this.index = index;
+  }
+
+  #fail(error) {
+    if (!this.#isClosed) this.onFail(error);
+  }
+}
+
+/** コマを見せる長さ（ミリ秒）。短すぎる指定は、ブラウザの <img> と同じく 100 とみなす。 */
+function durationOf(image) {
+  const duration = (image?.duration ?? 0) / 1000;
+  return duration > 10 ? duration : 100;
+}

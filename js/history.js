@@ -63,15 +63,21 @@ export class History {
     this.#record();
     if (from.length === 0) return false;
     to.push(this.#present);
-    this.#present = from.pop();
-    this.board.replace(this.#present.items, this.#present.groups);
+    const { items, groups } = from.pop();
+    // 再生と停止は、戻す対象にしない。画像を動かしたのを戻しただけで、止めたGIFが動き出さないように
+    const now = new Map(this.#present.items.map((item) => [item.id, item]));
+    this.board.replace(
+      items.map((item) => ({ ...item, stillFrame: (now.get(item.id) ?? item).stillFrame })),
+      groups,
+    );
+    this.#present = this.board.snapshot();
     return true;
   }
 
   #record() {
     const now = this.board.snapshot();
     // 画像は選ぶだけで一番手前に出る。それを1回と数えると、「元に戻す」を押しても
-    // 何も起きないように見えるので、重なり順だけの違いは数えない
+    // 何も起きないように見えるので、重なり順だけの違いは数えない。再生と停止も数えない
     const isStep = !isSame(this.#present, now);
     if (isStep) {
       this.#past.push(this.#present);
@@ -92,7 +98,7 @@ export class History {
   }
 }
 
-/** 重なり順のほかは、すべて同じか。 */
+/** 重なり順と、再生か停止かのほかは、すべて同じか。 */
 function isSame(a, b) {
   return (
     isSameList(a.items, b.items, ['x', 'y', 'width', 'height', 'groupId']) &&

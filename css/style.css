@@ -90,6 +90,7 @@ button:active:not(:disabled) {
 }
 
 #toolbar,
+#play-bar,
 #zoom-bar {
   display: flex;
   align-items: center;
@@ -103,7 +104,8 @@ button:active:not(:disabled) {
   flex-wrap: wrap;
 }
 
-#toolbar button {
+#toolbar button,
+#play-bar button {
   touch-action: none;
 }
 
@@ -120,6 +122,16 @@ button:active:not(:disabled) {
 /* 「グループ化」と「グループ解除」で文字が変わっても、幅が変わらないようにする */
 #group-button {
   min-width: 128px;
+}
+
+/* 動く画像があるときだけ出る。横長の画面では、ボタンの列の上に乗せる */
+#play-bar {
+  order: 1;
+  margin-right: 60%; /* 右を空けておくと同じ行に収まらず、必ず上の行に移る */
+}
+
+#play-button {
+  min-width: 112px;
 }
 
 #zoom-bar {
@@ -179,6 +191,11 @@ button:active:not(:disabled) {
 
 /* タブレットを縦に持っても、ボタンが1行に収まるように */
 @media (max-width: 900px) {
+  #play-bar {
+    order: 0; /* ズームのバーと同じ行の、左に置く */
+    margin-right: 0;
+  }
+
   #toolbar button {
     padding: 0 12px;
   }
