@@ -55,9 +55,7 @@ export class Board {
   remove(items) {
     const removed = new Set(items);
     this.items = this.items.filter((item) => !removed.has(item));
-    // 残りが1枚になったグループは、もうグループではない
-    for (const item of this.items) if (this.unitOf(item).length === 1) item.groupId = null;
-    this.#dropEmptyGroups();
+    this.#tidyGroups();
     this.onChange();
   }
 
@@ -117,13 +115,20 @@ export class Board {
     const id = newId();
     this.#addGroup({ ...source, id });
     for (const item of items) item.groupId = id;
-    this.#dropEmptyGroups();
+    this.#tidyGroups();
+    this.onChange();
+  }
+
+  /** すでにあるグループに画像を加える。ほかのグループにいた画像は、そちらから移る。 */
+  addToGroup(items, groupId) {
+    for (const item of items) item.groupId = groupId;
+    this.#tidyGroups();
     this.onChange();
   }
 
   ungroup(items) {
     for (const item of items) item.groupId = null;
-    this.#dropEmptyGroups();
+    this.#tidyGroups();
     this.onChange();
   }
 
@@ -146,7 +151,9 @@ export class Board {
     return `グループ ${number}`;
   }
 
-  #dropEmptyGroups() {
+  /** 残りが1枚になったグループは、もうグループではない。使われなくなった名前と色も片付ける。 */
+  #tidyGroups() {
+    for (const item of this.items) if (this.unitOf(item).length === 1) item.groupId = null;
     const used = new Set(this.items.map((item) => item.groupId));
     for (const id of this.#groups.keys()) if (!used.has(id)) this.#groups.delete(id);
   }
@@ -183,5 +190,12 @@ export function contains(rect, point) {
     point.x <= rect.x + rect.width &&
     point.y >= rect.y &&
     point.y <= rect.y + rect.height
+  );
+}
+
+/** 2つの範囲が、少しでも重なっているか。 */
+export function overlaps(a, b) {
+  return (
+    a.x <= b.x + b.width && b.x <= a.x + a.width && a.y <= b.y + b.height && b.y <= a.y + a.height
   );
 }

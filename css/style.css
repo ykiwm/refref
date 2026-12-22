@@ -120,9 +120,9 @@ button:active:not(:disabled) {
   display: flex;
 }
 
-/* 「グループ化」と「グループ解除」で文字が変わっても、幅が変わらないようにする */
+/* 「グループ化」「グループ解除」「グループから外す」で文字が変わっても、幅が変わらないようにする */
 #group-button {
-  min-width: 128px;
+  min-width: 164px;
 }
 
 /* 動く画像があるときだけ出る。横長の画面では、ボタンの列の上に乗せる */
@@ -262,7 +262,7 @@ button:active:not(:disabled) {
   }
 
   #group-button {
-    min-width: 120px;
+    min-width: 156px;
   }
 }
 
@@ -270,6 +270,13 @@ button:active:not(:disabled) {
   #toolbar button,
   #play-bar button {
     padding: 0 10px;
+  }
+
+  /* 幅を広げるとボタンが3行になってしまうので、文字のほうを小さくする */
+  #toolbar #group-button {
+    min-width: 120px;
+    padding: 0 4px;
+    font-size: 13px;
   }
 
   #play-button {

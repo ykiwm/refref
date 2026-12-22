@@ -9,6 +9,8 @@ const AREA_COLOR = 'rgb(77 178 255 / 20%)';
 const MEMBER_LINE = 5; // まとめて選んだ画像の、1枚ずつの縁の太さ
 const SWATCH_COLORS = ['#e5554f', '#f2c230', '#4fb356', '#4a8fe7'];
 const HANDLE_SIZE = 14;
+const DROP_COLOR = '#ffd84d'; // 「今離せばグループに入る」の合図
+const DROP_LINE = 6;
 
 // 絵の1ドットが画面でこの大きさ以上になったら、ぼかさずくっきり描く
 const CRISP_FROM = 2;
@@ -31,7 +33,7 @@ export class Renderer {
     this.canvas.height = Math.round(this.height * this.pixelRatio);
   }
 
-  draw(camera, board, selection, pictures, animations) {
+  draw(camera, board, selection, pictures, animations, groupDrop) {
     const { context } = this;
     context.setTransform(this.pixelRatio, 0, 0, this.pixelRatio, 0, 0);
     context.fillStyle = this.background;
@@ -61,6 +63,7 @@ export class Renderer {
     }
 
     this.#drawSelection(camera, board, selection);
+    if (groupDrop.group) this.#drawDrop(camera, board, groupDrop);
   }
 
   #drawSelection(camera, board, selection) {
@@ -83,6 +86,35 @@ export class Renderer {
       this.context.fillRect(rect.x, rect.y, rect.width, rect.height);
       this.#drawOutline(rect, 1);
     }
+  }
+
+  /** 見出しの上で待っている間、色を左から満たしていく。満ちたら、グループ全体を光る枠で囲む。 */
+  #drawDrop(camera, board, { group, progress }) {
+    const header = headerOf(board, group, camera);
+    if (!header) return;
+    const { context } = this;
+    const { x, y, width, height } = header.rect;
+    const panel = camera.rectToScreen(panelOf(board, group));
+    context.save();
+    context.beginPath();
+    context.roundRect(x, y, width, height, [8, 8, 0, 0]);
+    context.clip();
+    context.globalAlpha = 0.4; // 名前が透けて読めるように
+    context.fillStyle = DROP_COLOR;
+    context.fillRect(x, y, width * progress, height);
+    context.restore();
+
+    context.save();
+    context.beginPath();
+    context.roundRect(x, y, width, height + panel.height, [8, 8, 0, 0]);
+    context.strokeStyle = DROP_COLOR;
+    context.lineWidth = progress === 1 ? DROP_LINE : 2;
+    if (progress === 1) {
+      context.shadowColor = DROP_COLOR;
+      context.shadowBlur = 24 * this.pixelRatio;
+    }
+    context.stroke();
+    context.restore();
   }
 
   #isVisible({ x, y, width, height }) {

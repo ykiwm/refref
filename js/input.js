@@ -34,9 +34,10 @@ const MIN_SIDE = 8;
 
 /**
  * pointers は、今触れている指などの一覧（pointerId → 画面座標）。空の Map を渡すと、ここで出し入れする。
+ * groupDrop は、なぞった画像をグループの見出しに置いたかどうかを見張る（group-member.js）。
  * onEnd は、すべての指が離れて操作が終わったときに呼ばれる。
  */
-export function attachInput({ canvas, camera, board, selection, groupTools, pointers, onEnd }) {
+export function attachInput({ canvas, camera, board, selection, groupTools, groupDrop, pointers, onEnd }) {
   let gesture = null; // 今している操作
   let lastTap = { target: null, time: -Infinity }; // 直前に軽く押した画像かグループ
 
@@ -79,6 +80,7 @@ export function attachInput({ canvas, camera, board, selection, groupTools, poin
     } else if (pointers.size === 2) {
       if (event.timeStamp - gesture.startTime < SECOND_FINGER_DELAY) undoItemChange();
       selection.setArea(null);
+      groupDrop.cancel();
       gesture = { kind: 'pinch' };
     }
   }
@@ -114,6 +116,7 @@ export function attachInput({ canvas, camera, board, selection, groupTools, poin
       selection.setArea(null);
       selection.addArea(area);
     }
+    if (gesture.kind === 'move') groupDrop.drop();
     release(event.pointerId);
   }
 
@@ -122,6 +125,7 @@ export function attachInput({ canvas, camera, board, selection, groupTools, poin
     if (!pointers.has(event.pointerId)) return;
     undoItemChange();
     selection.setArea(null);
+    groupDrop.cancel();
     release(event.pointerId);
   }
 
@@ -184,6 +188,7 @@ export function attachInput({ canvas, camera, board, selection, groupTools, poin
       });
     } else if (gesture.kind === 'move') {
       board.setRects(gesture.startRects.map(([item, { x, y }]) => [item, { x: x + dx, y: y + dy }]));
+      groupDrop.hover(point);
     } else {
       resizeSelection(dx, dy);
     }

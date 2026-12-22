@@ -5,6 +5,7 @@ import { BackupError, makeBackup, readBackup } from './backup.js';
 import { Board } from './board.js';
 import { setUpBoardsDialog } from './boards-dialog.js';
 import { Camera } from './camera.js';
+import { GroupDrop, removeFromGroup } from './group-member.js';
 import { GroupTools } from './group-tools.js';
 import { contentBounds, headerSpace } from './group-view.js';
 import { History } from './history.js';
@@ -52,6 +53,7 @@ const groupTools = new GroupTools({
   board,
   camera,
 });
+const groupDrop = new GroupDrop({ board, camera, selection });
 const zoomBar = new ZoomBar({ slider: $('#zoom-slider'), label: $('#zoom-label'), camera });
 const playBar = new PlayBar({ bar: $('#play-bar'), strip: $('#frame-strip'), board, selection, animations });
 const workspace = new Workspace({
@@ -67,8 +69,10 @@ const workspace = new Workspace({
 // ---- 画面の更新 ----
 
 function draw() {
-  renderer.draw(camera, board, selection, pictures, animations);
+  renderer.draw(camera, board, selection, pictures, animations, groupDrop);
   playBar.showFrame();
+  // グループの見出しの上で待っている間は、指が止まっていても色を満たしていく
+  if (groupDrop.group && groupDrop.progress < 1) requestDraw();
 }
 
 function refresh() {
@@ -77,10 +81,10 @@ function refresh() {
   draw();
   zoomBar.show(camera.scale);
   groupTools.place();
-  const { items, groupId } = selection;
+  const { items, groupId, isSolo } = selection;
   multiButton.setAttribute('aria-pressed', selection.isMulti);
-  groupButton.textContent = groupId ? 'グループ解除' : 'グループ化';
-  groupButton.disabled = items.length < 2;
+  groupButton.textContent = isSolo ? 'グループから外す' : groupId ? 'グループ解除' : 'グループ化';
+  groupButton.disabled = items.length < 2 && !isSolo;
   deleteButton.disabled = items.length === 0;
   undoButton.disabled = !isReady || !history.canUndo;
   redoButton.disabled = !isReady || !history.canRedo;
@@ -239,9 +243,15 @@ function toggleMulti() {
   notify(selection.isMulti ? '画像を順に押すか、なぞって囲むと、まとめて選べます。' : '');
 }
 
+/** グループ化・グループ解除・グループから外す。どれになるかは、選んでいるもので決まる。 */
 function toggleGroup() {
-  const { items, groupId } = selection;
-  if (groupId) {
+  const { items, groupId, isSolo } = selection;
+  if (isSolo) {
+    const { name } = board.groupById(items[0].groupId);
+    const isLeft = removeFromGroup(board, camera, items[0]);
+    selection.refresh();
+    notify(isLeft ? `「${name}」から外しました。` : `「${name}」から外しました。残りが1枚なので、グループもなくなりました。`);
+  } else if (groupId) {
     board.ungroup(items);
     selection.clear(); // 選んだままだと一緒に動き、解除されていないように見えてしまう
     notify('グループを解除しました。');
@@ -321,7 +331,9 @@ function onChange() {
 }
 
 onResize();
-attachInput({ canvas, camera, board, selection, groupTools, pointers, onEnd: () => history.schedule() });
+attachInput({ canvas, camera, board, selection, groupTools, groupDrop, pointers, onEnd: () => history.schedule() });
+groupDrop.onChange = requestDraw;
+groupDrop.onJoin = ({ name }, count) => notify(`${count}枚を「${name}」に入れました。`);
 board.onChange = () => {
   history.schedule();
   onChange();

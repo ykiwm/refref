@@ -3,7 +3,7 @@
 // グループの1枚を選ぶと、同じグループの全部が選ばれる。
 // 例外が「個別」（isSolo）で、グループの中の1枚だけを選んだ状態。
 
-import { boundsOf } from './board.js';
+import { boundsOf, overlaps } from './board.js';
 
 export class Selection {
   #ids = new Set();
@@ -109,10 +109,4 @@ export class Selection {
     this.board.bringToFront(this.items);
     this.onChange();
   }
-}
-
-function overlaps(a, b) {
-  return (
-    a.x <= b.x + b.width && b.x <= a.x + a.width && a.y <= b.y + b.height && b.y <= a.y + a.height
-  );
 }
