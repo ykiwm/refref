@@ -6,6 +6,9 @@
 // 止めているかどうかは、画像のデータの stillFrame（board.js）が持つ：
 //   null … 再生中   数 … そのコマ（0から数える）で止めている
 //
+// GIFのコマは前のコマとの違いだけを記録しているので、1つ戻るには最初から作り直すことになる。
+// 長いGIFでは遅いため、戻るときは手前の何コマかをまとめて作り、取り置いておく。
+//
 // ブラウザにコマを取り出す機能（ImageDecoder）がなければ、これまでどおり止まった絵になる。
 
 import { animatedTypeOf } from './animated-type.js';
@@ -14,11 +17,13 @@ const CAN_PLAY = 'ImageDecoder' in window;
 const MAX_CHECKS = 6; // 動く画像かどうかを、同時に調べる数
 const MEMORY_BUDGET = 256 * 1024 * 1024; // 再生に使うメモリの目安（バイト）
 const FRAMES_IN_MEMORY = 4; // 1枚を再生する間にメモリに載る、おおよそのコマ数
+const BACK_FRAMES = 8; // 戻るときに、まとめて作るコマ数
 const RELEASE_AFTER = 3000; // 写らなくなってから手放すまで（ミリ秒）
 
 export class Animations {
   #entries = new Map(); // 画像の id → { blob, type, bytes, player, ... }
   #frame = 0; // 今が何回目の描画か
+  #focused = new Set(); // 選んでいる動く画像の id
   #checking = 0;
   #isTicking = false;
 
@@ -40,7 +45,7 @@ export class Animations {
       const entry = this.#entries.get(id);
       const bytes = width * height * 4 * FRAMES_IN_MEMORY + blob.size;
       if (entry) entry.bytes = bytes;
-      else this.#entries.set(id, { blob, bytes, type: undefined, item: null, player: null, seenAt: -1, seenTime: 0 });
+      else this.#entries.set(id, { blob, bytes, ...NEW_ENTRY });
     }
     this.#checkNext();
   }
@@ -49,9 +54,19 @@ export class Animations {
     return Boolean(this.#entries.get(item.id)?.type);
   }
 
-  /** 今写しているコマの番号。 */
+  /** 今写している（止めているなら、写すことになっている）コマの番号。 */
   frameOf(item) {
-    return this.#entries.get(item.id)?.player?.index ?? item.stillFrame ?? 0;
+    return item.stillFrame ?? this.#entries.get(item.id)?.player?.index ?? 0;
+  }
+
+  /** 全部のコマ数。まだ分からなければ 0。 */
+  countOf(item) {
+    return this.#entries.get(item.id)?.count ?? 0;
+  }
+
+  /** コマ送りをしそうな（選んでいる）画像。止まっていても、すぐ動かせるよう用意しておく。 */
+  focus(items) {
+    this.#focused = new Set(items.map((item) => item.id));
   }
 
   // type は、undefined（まだ調べていない）→ 'image/gif' など（動く）か null（動かない）
@@ -97,12 +112,14 @@ export class Animations {
       if (this.#isSeen(entry)) entry.seenTime = now;
       else if (entry.player && now - entry.seenTime > RELEASE_AFTER) this.#release(entry);
     }
-    for (const entry of this.#entries.values()) {
+    for (const [id, entry] of this.#entries) {
       if (!entry.type || !this.#isSeen(entry)) continue;
-      // 1コマ目で止まっているなら、pictures.js の絵で足りる
-      const { stillFrame } = entry.item;
-      if (!entry.player && stillFrame !== 0) this.#open(entry);
-      entry.player?.follow(stillFrame);
+      const isFocused = this.#focused.has(id);
+      // 1コマ目で止まっているなら、ふだんは pictures.js の絵で足りる
+      if (!entry.player && (entry.item.stillFrame !== 0 || isFocused)) {
+        this.#open(entry, isFocused && this.#focused.size === 1);
+      }
+      entry.player?.follow(entry.item);
     }
     this.#startTicking();
   }
@@ -111,8 +128,11 @@ export class Animations {
     return entry.seenAt === this.#frame;
   }
 
-  /** 再生の用意をする。メモリの目安を超えるなら、空くまで待つ（その間は止まった絵で描く）。 */
-  #open(entry) {
+  /**
+   * 再生の用意をする。メモリの目安を超えるなら、空くまで待つ（その間は止まった絵で描く）。
+   * 1枚だけ選んでいる画像（isUrgent）は、待たずに用意する。
+   */
+  #open(entry, isUrgent) {
     const opened = [...this.#entries.values()].filter((other) => other.player);
     let total = opened.reduce((sum, { bytes }) => sum + bytes, entry.bytes);
     for (const other of opened) {
@@ -122,9 +142,13 @@ export class Animations {
       this.#release(other);
     }
     // 1枚だけで目安を超える大きな画像は、ほかに何も再生していなければ動かす
-    if (total > MEMORY_BUDGET && total > entry.bytes) return;
+    if (total > MEMORY_BUDGET && total > entry.bytes && !isUrgent) return;
 
     entry.player = new Player(entry.blob, entry.type, {
+      onCount: (count) => {
+        entry.count = count;
+        this.onFound();
+      },
       onImage: () => {
         if (this.#isSeen(entry)) this.onFrame();
       },
@@ -162,19 +186,31 @@ export class Animations {
   }
 }
 
+const NEW_ENTRY = {
+  type: undefined, // まだ調べていない
+  count: 0, // コマ数。一度用意するまで分からない
+  item: null, // board.js の画像のデータ
+  player: null,
+  seenAt: -1, // 最後に写ったのは何回目の描画か
+  seenTime: 0,
+};
+
 /** 動く画像1枚の再生係。 */
 class Player {
   image = null; // 今のコマの絵
   index = 0; // 今のコマの番号
   #next = null; // 次のコマの絵。再生中に先回りして用意しておく
   #count = 0;
+  #cache = new Map(); // 止めてコマ送りをしている間の取り置き：番号 → 絵
   #still = null;
+  #speed = 1;
   #dueAt = 0; // 次のコマに進む時刻
   #decoder = null;
   #isLoading = false;
   #isClosed = false;
 
-  constructor(blob, type, { onImage, onFail }) {
+  constructor(blob, type, { onCount, onImage, onFail }) {
+    this.onCount = onCount;
     this.onImage = onImage;
     this.onFail = onFail;
     this.#open(blob, type).catch((error) => this.#fail(error));
@@ -188,14 +224,25 @@ class Player {
     await this.#decoder.completed;
     this.#count = this.#decoder.tracks.selectedTrack.frameCount;
     if (this.#count < 2) throw new Error('コマが1つしかない');
+    this.onCount(this.#count);
     this.#load();
   }
 
-  /** still の指示（null なら再生、数ならそのコマで止まる）に従う。 */
-  follow(still) {
-    if (still === this.#still) return;
-    this.#still = still;
-    if (still === null) this.#dueAt = performance.now() + durationOf(this.image);
+  /** 画像のデータの指示（stillFrame が null なら再生、数ならそのコマで止まる）に従う。 */
+  follow({ stillFrame, speed }) {
+    this.#speed = speed; // 次のコマから効く
+    if (stillFrame === this.#still) return;
+    this.#still = stillFrame;
+    if (stillFrame === null) {
+      this.#clearCache();
+      this.#dueAt = performance.now() + this.#duration();
+    } else if (this.#next && stillFrame === this.#nextIndex) {
+      // 止めてすぐ1コマ進めたとき。先回りしてあった絵が使える
+      const next = this.#next;
+      this.#next = null;
+      this.#show(next, stillFrame);
+      this.onImage();
+    }
     this.#load();
   }
 
@@ -207,7 +254,7 @@ class Player {
     this.#show(next, this.#nextIndex);
     // 用意が間に合わずに遅れたときは、早送りで追いつこうとせず、そこから数え直す
     const isLate = now - this.#dueAt > 100;
-    this.#dueAt = (isLate ? now : this.#dueAt) + durationOf(next);
+    this.#dueAt = (isLate ? now : this.#dueAt) + this.#duration();
     this.#load();
     return true;
   }
@@ -219,6 +266,17 @@ class Player {
     this.#next?.close();
     this.image = null;
     this.#next = null;
+    this.#clearCache();
+  }
+
+  #clearCache() {
+    for (const image of this.#cache.values()) image.close();
+    this.#cache.clear();
+  }
+
+  /** 今のコマを見せる長さ（ミリ秒）。 */
+  #duration() {
+    return durationOf(this.image) / this.#speed;
   }
 
   get #nextIndex() {
@@ -241,28 +299,61 @@ class Player {
     if (wanted === null) return;
     this.#isLoading = true;
     try {
-      const { image } = await this.#decoder.decode({ frameIndex: wanted });
-      if (this.#isClosed || this.#wanted() !== wanted) {
-        image.close(); // 待っている間に、再生と停止が切り替わった
-      } else if (this.#still === null && this.image) {
-        this.#next = image;
-      } else {
-        this.#next?.close();
-        this.#next = null;
-        this.#show(image, wanted);
-        this.#dueAt = performance.now() + durationOf(image);
-        this.onImage();
-      }
+      if (this.#still === null) await this.#loadNext(wanted);
+      else await this.#loadStill(wanted);
     } catch (error) {
       if (wanted < 2) {
         this.#fail(error);
         return;
       }
+      if (this.#isClosed) return;
       this.#count = wanted; // 途中で切れたファイル。取り出せた所までをくり返す
+      this.onCount(wanted);
     } finally {
       this.#isLoading = false;
     }
     this.#load();
+  }
+
+  /** 再生中：次のコマを先回りして用意する。まだ1枚も出していなければ、すぐに出す。 */
+  async #loadNext(wanted) {
+    const { image } = await this.#decoder.decode({ frameIndex: wanted });
+    if (this.#isClosed || this.#wanted() !== wanted) {
+      image.close(); // 待っている間に、停止に切り替わった
+    } else if (this.image) {
+      this.#next = image;
+    } else {
+      this.#show(image, wanted);
+      this.#dueAt = performance.now() + this.#duration();
+      this.onImage();
+    }
+  }
+
+  /** 停止中：指定のコマを出す。戻るときは、手前のコマもまとめて作っておく。 */
+  async #loadStill(wanted) {
+    if (!this.#cache.has(wanted)) {
+      const isBack = this.image && wanted < this.index;
+      const first = isBack ? Math.max(0, wanted - BACK_FRAMES + 1) : wanted;
+      for (let index = first; index <= wanted; index++) {
+        if (this.#cache.has(index)) continue;
+        const { image } = await this.#decoder.decode({ frameIndex: index });
+        if (this.#isClosed || this.#still === null) {
+          image.close(); // 待っている間に、再生に切り替わった
+          return;
+        }
+        this.#cache.set(index, image);
+      }
+    }
+    // 続けて押していると、もう先のコマを求められていることがある。それでも途中の絵として出す
+    this.#next?.close();
+    this.#next = null;
+    this.#show(this.#cache.get(wanted).clone(), wanted);
+    this.onImage();
+    for (const [index, image] of this.#cache) {
+      if (Math.abs(index - wanted) < BACK_FRAMES) continue;
+      image.close();
+      this.#cache.delete(index);
+    }
   }
 
   #show(image, index) {

@@ -11,6 +11,7 @@ import { History } from './history.js';
 import { importFiles } from './importer.js';
 import { attachInput } from './input.js';
 import { Pictures } from './pictures.js';
+import { PlayBar } from './play-bar.js';
 import { Renderer } from './renderer.js';
 import { Selection } from './selection.js';
 import { takeSharedFiles } from './share-inbox.js';
@@ -31,8 +32,6 @@ const deleteButton = $('#delete-button');
 const undoButton = $('#undo-button');
 const redoButton = $('#redo-button');
 const fileInput = $('#file-input');
-const playBar = $('#play-bar');
-const playButton = $('#play-button');
 const emptyHint = $('#empty-hint');
 const message = $('#message');
 
@@ -54,6 +53,7 @@ const groupTools = new GroupTools({
   camera,
 });
 const zoomBar = new ZoomBar({ slider: $('#zoom-slider'), label: $('#zoom-label'), camera });
+const playBar = new PlayBar({ bar: $('#play-bar'), board, selection, animations });
 const workspace = new Workspace({
   board,
   camera,
@@ -68,10 +68,12 @@ const workspace = new Workspace({
 
 function draw() {
   renderer.draw(camera, board, selection, pictures, animations);
+  playBar.showFrame();
 }
 
 function refresh() {
   animations.watch(board.items, pictures);
+  playBar.update();
   draw();
   zoomBar.show(camera.scale);
   groupTools.place();
@@ -82,9 +84,6 @@ function refresh() {
   deleteButton.disabled = items.length === 0;
   undoButton.disabled = !isReady || !history.canUndo;
   redoButton.disabled = !isReady || !history.canRedo;
-  const { items: playable, isAll } = playTargets();
-  playBar.hidden = playable.length === 0;
-  playButton.textContent = (isAll ? 'すべて' : '') + (isPlaying(playable) ? '停止' : '再生');
   emptyHint.hidden = !workspace.current || board.items.length > 0;
   if (workspace.current) document.title = `${workspace.current.name} - 参考画像ボード`;
 }
@@ -235,27 +234,6 @@ function travel(step) {
   notify(''); // 「削除しました」などの古いお知らせを残さない
 }
 
-/** 再生・停止の相手：選んでいる中の動く画像。1枚も選んでいなければ、ボードの動く画像すべて。 */
-function playTargets() {
-  const isAnimated = (item) => animations.isAnimated(item);
-  const selected = selection.items.filter(isAnimated);
-  if (selected.length > 0) return { items: selected, isAll: false };
-  return { items: board.items.filter(isAnimated), isAll: true };
-}
-
-function isPlaying(items) {
-  return items.some((item) => item.stillFrame === null);
-}
-
-function togglePlay() {
-  const { items } = playTargets();
-  if (items.length === 0) return;
-  const willStop = isPlaying(items);
-  // すでに止めている画像は、止めたコマのままにする
-  const changed = items.filter((item) => (item.stillFrame === null) === willStop);
-  board.setStillFrames(changed.map((item) => [item, willStop ? animations.frameOf(item) : null]));
-}
-
 function toggleMulti() {
   selection.setMulti(!selection.isMulti);
   notify(selection.isMulti ? '画像を順に押すか、なぞって囲むと、まとめて選べます。' : '');
@@ -292,7 +270,6 @@ fitButton.addEventListener('click', () => {
 multiButton.addEventListener('click', toggleMulti);
 groupButton.addEventListener('click', toggleGroup);
 deleteButton.addEventListener('click', deleteSelected);
-playButton.addEventListener('click', togglePlay);
 undoButton.addEventListener('click', () => travel('undo'));
 redoButton.addEventListener('click', () => travel('redo'));
 window.addEventListener('keydown', (event) => {
@@ -300,7 +277,11 @@ window.addEventListener('keydown', (event) => {
   if (boardsDialog.open || event.target.matches('[type="text"]')) return;
   if (event.key === 'Delete') deleteSelected();
   // ボタンを選んでいるときのスペースキーは、そのボタンを押すのに使われる
-  if (event.key === ' ' && event.target === document.body) togglePlay();
+  if (event.key === ' ' && event.target === document.body) playBar.toggle();
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    // ズームのツマミを選んでいるときの矢印キーは、ツマミを動かすのに使われる
+    if (!event.target.matches('input')) playBar.step(event.key === 'ArrowLeft' ? -1 : 1);
+  }
   if (!event.ctrlKey && !event.metaKey) return;
   const key = event.key.toLowerCase();
   if (key !== 'z' && key !== 'y') return;

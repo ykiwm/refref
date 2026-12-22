@@ -134,6 +134,25 @@ button:active:not(:disabled) {
   min-width: 112px;
 }
 
+#play-bar svg {
+  display: block;
+  width: 24px;
+  height: 24px;
+  fill: currentColor;
+}
+
+/* 数字の桁が変わっても、ボタンの位置が動かないようにする */
+#speed-button {
+  min-width: 72px;
+}
+
+#frame-counter {
+  min-width: 88px;
+  padding-right: 12px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 #zoom-bar {
   margin-left: auto;
   padding-left: 16px;
@@ -206,8 +225,13 @@ button:active:not(:disabled) {
 }
 
 @media (max-width: 480px) {
-  #toolbar button {
+  #toolbar button,
+  #play-bar button {
     padding: 0 10px;
+  }
+
+  #play-button {
+    min-width: 64px;
   }
 }
 

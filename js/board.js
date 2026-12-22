@@ -7,6 +7,7 @@
 //   z       … 重なり順。大きいほど手前
 //   groupId … 所属するグループの名札。どこにも入っていなければ null
 //   stillFrame … 動く画像を止めているコマの番号。再生中なら null（animations.js）
+//   speed   … 動く画像の再生の速さ。1 が元の速さ
 //
 // グループ1つのデータ（group）の形：
 //   id … グループの名札   name … 名前   color … 台紙の色
@@ -34,7 +35,7 @@ export class Board {
 
   /** 中身をまるごと入れ替える（保存したボードを開くときや、元に戻すとき）。 */
   replace(items, groups = []) {
-    this.items = items.map((item) => ({ stillFrame: null, ...item })).sort((a, b) => a.z - b.z);
+    this.items = items.map((item) => ({ stillFrame: null, speed: 1, ...item })).sort((a, b) => a.z - b.z);
     this.#groups = new Map(groups.map((group) => [group.id, { ...group }]));
     // 名前や色を持つ前に作ったグループには、ここで付ける
     for (const { groupId } of this.items) {
@@ -45,7 +46,7 @@ export class Board {
 
   /** 画像を一番手前に加える。 */
   add({ id = newId(), x, y, width, height, groupId = null }) {
-    const item = { id, x, y, width, height, z: this.#nextZ(), groupId, stillFrame: null };
+    const item = { id, x, y, width, height, z: this.#nextZ(), groupId, stillFrame: null, speed: 1 };
     this.items.push(item);
     this.onChange();
     return item;
@@ -80,9 +81,9 @@ export class Board {
     this.onChange();
   }
 
-  /** 動く画像を止める・動かす。changes は [画像, stillFrame] の一覧。 */
-  setStillFrames(changes) {
-    for (const [item, stillFrame] of changes) item.stillFrame = stillFrame;
+  /** 動く画像の再生のしかたを変える。changes は [画像, { stillFrame, speed のうち変えたい欄 }] の一覧。 */
+  setPlayback(changes) {
+    for (const [item, playback] of changes) Object.assign(item, playback);
     this.onChange();
   }
 

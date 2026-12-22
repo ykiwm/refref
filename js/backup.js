@@ -127,13 +127,14 @@ function damaged() {
   return new BackupError('控えのファイルが壊れていて、戻せませんでした。');
 }
 
-function cleanItem({ id, x, y, width, height, z, groupId, stillFrame }) {
+function cleanItem({ id, x, y, width, height, z, groupId, stillFrame, speed }) {
   const isValid = [x, y, width, height, z].every(Number.isFinite) && width > 0 && height > 0;
   if (!isValid) throw new Error('位置か大きさがおかしい');
   return {
     id, x, y, width, height, z,
     groupId: groupId ?? null,
     stillFrame: Number.isInteger(stillFrame) && stillFrame >= 0 ? stillFrame : null,
+    speed: speed >= 0.1 && speed <= 10 ? speed : 1,
   };
 }
 

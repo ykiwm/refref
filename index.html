@@ -33,7 +33,15 @@
       </div>
     </div>
     <div id="play-bar" hidden>
+      <button id="speed-button" type="button">x1</button>
+      <button id="frame-back-button" type="button" aria-label="1コマ戻る">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h3v14H5zM20 5v14L9 12z"/></svg>
+      </button>
       <button id="play-button" type="button">すべて停止</button>
+      <button id="frame-next-button" type="button" aria-label="1コマ進む">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5h3v14h-3zM4 5v14l11-7z"/></svg>
+      </button>
+      <span id="frame-counter"></span>
     </div>
     <div id="zoom-bar">
       <input id="zoom-slider" type="range" aria-label="拡大率">
