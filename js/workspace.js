@@ -86,6 +86,34 @@ export class Workspace {
     });
   }
 
+  /** 控えを作るための、ボードの記録と絵。isLatest は、最後の変更まで入っているか。 */
+  readForBackup(id) {
+    return this.#enqueue(async () => {
+      const isLatest = await this.#save();
+      const saved = await this.storage.load(id);
+      if (!saved) throw new Error('ボードが見つからない');
+      return { ...saved, isLatest };
+    });
+  }
+
+  /** 控えから読んだボードを、新しいボードとして加えて開く。うまくいけば true。 */
+  restore({ pictures, ...board }) {
+    return this.#enqueue(async () => {
+      if (!(await this.#save())) return false;
+      const id = newId();
+      const name = await this.#unusedName((number) => (number === 1 ? board.name : `${board.name} (${number})`));
+      try {
+        await this.storage.save({ ...board, id, name, revision: 0 }, pictures);
+      } catch (error) {
+        console.error(error);
+        this.notify(saveErrorMessage(error));
+        return false;
+      }
+      await this.#load(id);
+      return true;
+    });
+  }
+
   // 保存や読み込みが入り乱れないよう、1つずつ順番に行う
   #enqueue(task) {
     const done = this.#queue.then(task);
@@ -111,11 +139,7 @@ export class Workspace {
       }
       console.error(error);
       this.#dirty = true; // 次に何か変わったとき、もう一度試す
-      this.notify(
-        error?.name === 'QuotaExceededError'
-          ? '保存場所がいっぱいで、保存できませんでした。いらない画像やボードを消してください。'
-          : '保存できませんでした。',
-      );
+      this.notify(saveErrorMessage(error));
       return false;
     }
   }
@@ -141,11 +165,23 @@ export class Workspace {
 
   /** 空のボードを保管庫に作り、その id を返す。 */
   async #createRecord() {
-    const names = new Set((await this.storage.list()).map((record) => record.name));
-    let number = 1;
-    while (names.has(`ボード ${number}`)) number++;
     const id = newId();
-    await this.storage.save({ id, name: `ボード ${number}`, items: [], view: START_VIEW, revision: 0 });
+    const name = await this.#unusedName((number) => `ボード ${number}`);
+    await this.storage.save({ id, name, items: [], view: START_VIEW, revision: 0 });
     return id;
   }
+
+  /** まだ使われていない名前。makeName は、番号（1から）を名前にする関数。 */
+  async #unusedName(makeName) {
+    const names = new Set((await this.storage.list()).map((record) => record.name));
+    let number = 1;
+    while (names.has(makeName(number))) number++;
+    return makeName(number);
+  }
+}
+
+function saveErrorMessage(error) {
+  return error?.name === 'QuotaExceededError'
+    ? '保存場所がいっぱいで、保存できませんでした。いらない画像やボードを消してください。'
+    : '保存できませんでした。';
 }

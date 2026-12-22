@@ -1,5 +1,6 @@
 // 入口：部品を作ってつなぎ合わせる。
 
+import { BackupError, makeBackup, readBackup } from './backup.js';
 import { Board } from './board.js';
 import { setUpBoardsDialog } from './boards-dialog.js';
 import { Camera } from './camera.js';
@@ -144,6 +145,59 @@ async function addFiles(files, { isShared = false } = {}) {
   }
 }
 
+/** 控えの書き出しや読み込みをする。終わるまで、ほかのボードに切り替わらないようにする。 */
+async function runBackupTask(task, failMessage) {
+  if (!isReady) return;
+  setReady(false);
+  try {
+    await task();
+  } catch (error) {
+    if (!(error instanceof BackupError)) console.error(error);
+    notify(error instanceof BackupError ? error.message : failMessage);
+  } finally {
+    setReady(true);
+  }
+}
+
+function exportBoard(id) {
+  return runBackupTask(async () => {
+    notify('控えを作っています…', { stay: true });
+    const saved = await workspace.readForBackup(id);
+    const { file, failed } = await makeBackup(saved, (done, total) =>
+      notify(`控えを作っています… ${done} / ${total}`, { stay: true }),
+    );
+    download(file);
+    const report = [`「${saved.record.name}」の控えを書き出しました。「ダウンロード」のフォルダに入ります。`];
+    if (failed) report.push(`${failed}枚は、読めなくて入れられませんでした。`);
+    if (!saved.isLatest) report.push('保存できていない最近の変更は、入っていません。');
+    notify(report.join(''));
+  }, '控えを作れませんでした。');
+}
+
+function importBoard(file) {
+  return runBackupTask(async () => {
+    notify('控えを読んでいます…', { stay: true });
+    const { board: restored, failed } = await readBackup(file, (done, total) =>
+      notify(`控えを読んでいます… ${done} / ${total}`, { stay: true }),
+    );
+    notify('保存しています…', { stay: true });
+    if (!(await workspace.restore(restored))) return; // わけは workspace が知らせている
+    const report = [`控えから「${workspace.current.name}」を戻しました。`];
+    if (failed) report.push(`${failed}枚は、壊れていて戻せませんでした。`);
+    notify(report.join(''));
+    navigator.storage?.persist?.();
+  }, '控えを読み込めませんでした。');
+}
+
+function download(file) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(file);
+  link.download = file.name;
+  link.click();
+  // 保存が終わる前に片付けると失敗するので、十分に待ってから
+  setTimeout(() => URL.revokeObjectURL(link.href), 10 * 60 * 1000);
+}
+
 function deleteSelected() {
   const { items } = selection;
   if (items.length === 0) return;
@@ -207,7 +261,14 @@ window.addEventListener('keydown', (event) => {
   event.preventDefault();
   travel(key === 'y' || event.shiftKey ? 'redo' : 'undo');
 });
-setUpBoardsDialog({ dialog: boardsDialog, openButton: boardsButton, workspace, notify });
+setUpBoardsDialog({
+  dialog: boardsDialog,
+  openButton: boardsButton,
+  workspace,
+  notify,
+  onExport: exportBoard,
+  onImport: importBoard,
+});
 
 // ---- 画面の大きさ・表示の切り替わり ----
 

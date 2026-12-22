@@ -315,6 +315,18 @@ button:active:not(:disabled) {
   min-height: 64px;
 }
 
+/* 幅の狭いスマートフォンでは、名前の下にボタンを並べる */
+@media (max-width: 480px) {
+  #boards-list .row {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  #boards-list .row .open {
+    flex-basis: 100%;
+  }
+}
+
 #boards-list .open {
   flex: 1;
   min-width: 0;
@@ -360,7 +372,13 @@ button:active:not(:disabled) {
   -webkit-user-select: text;
 }
 
-#boards-new {
+#boards-dialog footer {
+  display: flex;
   flex: none;
+  gap: 8px;
+}
+
+#boards-dialog footer button {
+  flex: 1;
   background: var(--bar-pressed);
 }

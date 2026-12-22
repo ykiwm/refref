@@ -46,7 +46,11 @@
       <button id="boards-close" type="button">閉じる</button>
     </header>
     <ul id="boards-list"></ul>
-    <button id="boards-new" type="button">新しいボードを作る</button>
+    <footer>
+      <button id="boards-new" type="button">新しいボードを作る</button>
+      <button id="boards-restore" type="button">控えから戻す</button>
+    </footer>
+    <input id="backup-input" type="file" accept=".zip,application/zip,application/x-zip-compressed,application/octet-stream" hidden>
   </dialog>
 
   <script type="module" src="js/main.js"></script>
