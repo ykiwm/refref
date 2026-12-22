@@ -7,6 +7,7 @@ import { importFiles } from './importer.js';
 import { attachInput } from './input.js';
 import { Pictures } from './pictures.js';
 import { Renderer } from './renderer.js';
+import { takeSharedFiles } from './share-inbox.js';
 import { Storage } from './storage.js';
 import { Workspace } from './workspace.js';
 import { ZoomBar } from './zoom-bar.js';
@@ -81,7 +82,8 @@ function setReady(ready) {
   boardsButton.disabled = !ready;
 }
 
-async function addFiles(files) {
+/** 画像を今のボードに加える。isShared は「共有」から届いた画像のとき true。 */
+async function addFiles(files, { isShared = false } = {}) {
   if (files.length === 0) return;
   // 読み込みの途中で別のボードに切り替わらないようにする
   setReady(false);
@@ -89,7 +91,12 @@ async function addFiles(files) {
     const { area, failed } = await importFiles(files, board, pictures, (done, total) =>
       notify(`読み込み中… ${done} / ${total}`, { stay: true }),
     );
-    notify(failed ? `${failed}枚は、画像として読み込めませんでした。` : '');
+    const added = files.length - failed;
+    const report = [];
+    // 共有のときはどのボードに入ったか分かりにくいので、名前を知らせる
+    if (isShared && added) report.push(`「${workspace.current.name}」に${added}枚加えました。`);
+    if (failed) report.push(`${failed}枚は、画像として読み込めませんでした。`);
+    notify(report.join(''));
     if (area) {
       showArea(area, 1);
       await workspace.flush();
@@ -162,3 +169,12 @@ pictures.onUpgrade = () => workspace.markChanged();
 await workspace.start();
 setReady(true);
 refresh();
+
+if (location.hash === '#share-failed') {
+  history.replaceState(null, '', './');
+  notify('共有された画像を受け取れませんでした。枚数を減らして、もう一度試してください。');
+}
+await addFiles(await takeSharedFiles(), { isShared: true });
+
+// 共有の受け取りと、通信できないときの表示を受け持つ係（sw.js）を登録する
+navigator.serviceWorker?.register('./sw.js').catch((error) => console.warn(error));
