@@ -1,32 +1,46 @@
 // 入口：部品を作ってつなぎ合わせる。
 
 import { Board } from './board.js';
+import { setUpBoardsDialog } from './boards-dialog.js';
 import { Camera } from './camera.js';
+import { importFiles } from './importer.js';
 import { attachInput } from './input.js';
 import { Pictures } from './pictures.js';
 import { Renderer } from './renderer.js';
-import { addSamples } from './samples.js';
+import { Storage } from './storage.js';
+import { Workspace } from './workspace.js';
+import { ZoomBar } from './zoom-bar.js';
 
-const canvas = document.querySelector('#board');
-const toolbar = document.querySelector('#toolbar');
-const fitButton = document.querySelector('#fit-button');
-const deleteButton = document.querySelector('#delete-button');
-const zoomLabel = document.querySelector('#zoom-label');
+const $ = (selector) => document.querySelector(selector);
+const canvas = $('#board');
+const controls = $('#controls');
+const boardsButton = $('#boards-button');
+const boardsDialog = $('#boards-dialog');
+const addButton = $('#add-button');
+const fitButton = $('#fit-button');
+const deleteButton = $('#delete-button');
+const fileInput = $('#file-input');
+const emptyHint = $('#empty-hint');
+const message = $('#message');
 
 const FIT_MARGIN = 24; // 「全体を表示」で、まわりに空けるすき間
+const MESSAGE_TIME = 6000;
 
 const board = new Board();
 const camera = new Camera();
 const pictures = new Pictures();
 const renderer = new Renderer(canvas);
+const zoomBar = new ZoomBar({ slider: $('#zoom-slider'), label: $('#zoom-label'), camera });
+const workspace = new Workspace({ board, camera, pictures, storage: new Storage(), notify });
 
 // ---- 画面の更新 ----
 
 function refresh() {
   renderer.draw(camera, board, pictures);
+  zoomBar.show(camera.scale);
   deleteButton.disabled = board.selected === null;
-  const percent = camera.scale * 100;
-  zoomLabel.value = `${percent < 10 ? percent.toFixed(1) : Math.round(percent)}%`;
+  emptyHint.hidden = !workspace.current || board.items.length > 0;
+  if (workspace.current) document.title = `${workspace.current.name} - 参考画像ボード`;
 }
 
 // 何度変わっても、描き直しは画面の書き換え1回につき1度だけにまとめる
@@ -40,19 +54,51 @@ function requestRefresh() {
   });
 }
 
+let messageTimer = null;
+function notify(text, { stay = false } = {}) {
+  clearTimeout(messageTimer);
+  message.textContent = text;
+  message.hidden = !text;
+  if (text && !stay) messageTimer = setTimeout(() => notify(''), MESSAGE_TIME);
+}
+
 // ---- ボタンとキーの操作 ----
 
-function fitAll() {
-  const bounds = board.bounds();
-  if (!bounds) return;
+function showArea(bounds, maxScale) {
   // 下のボタンに画像が隠れないよう、その上までを使う
-  const bottom = toolbar.getBoundingClientRect().top;
-  camera.fit(bounds, {
+  const bottom = controls.getBoundingClientRect().top;
+  const area = {
     x: FIT_MARGIN,
     y: FIT_MARGIN,
-    width: Math.max(1, renderer.width - FIT_MARGIN * 2),
+    width: Math.max(1, camera.width - FIT_MARGIN * 2),
     height: Math.max(1, bottom - FIT_MARGIN * 2),
-  });
+  };
+  camera.fit(bounds, area, maxScale);
+}
+
+function setReady(ready) {
+  addButton.disabled = !ready;
+  boardsButton.disabled = !ready;
+}
+
+async function addFiles(files) {
+  if (files.length === 0) return;
+  // 読み込みの途中で別のボードに切り替わらないようにする
+  setReady(false);
+  try {
+    const { area, failed } = await importFiles(files, board, pictures, (done, total) =>
+      notify(`読み込み中… ${done} / ${total}`, { stay: true }),
+    );
+    notify(failed ? `${failed}枚は、読み込めない形式の画像でした。` : '');
+    if (area) {
+      showArea(area, 1);
+      await workspace.flush();
+      // 空き容量が減っても勝手に消されにくくするよう、ブラウザに頼んでおく
+      navigator.storage?.persist?.();
+    }
+  } finally {
+    setReady(true);
+  }
 }
 
 function deleteSelected() {
@@ -62,30 +108,50 @@ function deleteSelected() {
   pictures.delete(id);
 }
 
-fitButton.addEventListener('click', fitAll);
+addButton.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', () => {
+  const files = [...fileInput.files];
+  fileInput.value = ''; // 同じ画像をもう一度選べるように
+  addFiles(files);
+});
+fitButton.addEventListener('click', () => {
+  const bounds = board.bounds();
+  if (bounds) showArea(bounds);
+});
 deleteButton.addEventListener('click', deleteSelected);
 window.addEventListener('keydown', (event) => {
-  if (event.key === 'Delete') deleteSelected();
+  // 一覧で名前を書き直しているときの Delete で、画像が消えないようにする
+  if (event.key === 'Delete' && !boardsDialog.open) deleteSelected();
 });
+setUpBoardsDialog({ dialog: boardsDialog, openButton: boardsButton, workspace, notify });
 
-// ---- 画面の大きさが変わったとき（タブレットの回転など） ----
+// ---- 画面の大きさ・表示の切り替わり ----
 
 function onResize() {
-  const { width, height } = renderer;
   renderer.resize();
-  // 画面の真ん中に見えていたものが、真ん中のままになるようにする
-  camera.panBy((renderer.width - width) / 2, (renderer.height - height) / 2);
+  camera.resize(renderer.width, renderer.height);
   refresh();
 }
 
+window.addEventListener('resize', onResize);
+window.addEventListener('focus', () => workspace.checkForUpdates());
+document.addEventListener('visibilitychange', () => {
+  // 裏に回ったアプリは予告なく閉じられることがあるので、その前に保存する
+  if (document.hidden) workspace.flush();
+  else workspace.checkForUpdates();
+});
+
 // ---- 開始 ----
 
-board.onChange = requestRefresh;
-camera.onChange = requestRefresh;
-attachInput({ canvas, camera, board });
+function onChange() {
+  requestRefresh();
+  workspace.markChanged();
+}
 
-renderer.resize();
-addSamples(board, pictures);
-fitAll();
+onResize();
+attachInput({ canvas, camera, board });
+board.onChange = onChange;
+camera.onChange = onChange;
+await workspace.start();
+setReady(true);
 refresh();
-window.addEventListener('resize', onResize);

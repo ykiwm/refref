@@ -4,6 +4,9 @@
   --bar: #3a3a3a;
   --bar-pressed: #555;
   --text: #f2f2f2;
+  --text-dim: #b8b8b8;
+  --track: #7a7a7a;
+  --danger: #ff9d8f;
   --focus: #4db2ff;
 }
 
@@ -25,6 +28,42 @@ body {
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
   background: var(--canvas);
+  color: var(--text);
+  font: 16px/1.5 system-ui, sans-serif;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+button {
+  min-height: 48px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+}
+
+button:disabled {
+  opacity: 0.35;
+}
+
+button:active:not(:disabled) {
+  background: var(--bar-pressed);
+}
+
+@media (hover: hover) {
+  button:hover:not(:disabled) {
+    background: var(--bar-pressed);
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }
 
 #board {
@@ -36,57 +75,223 @@ body {
   touch-action: none;
 }
 
-#toolbar {
+/* ---- 画面の下の操作部分：左にボタン、右にズームのバー ---- */
+
+/* 幅が足りないときは折り返して、ズームのバーがボタンの上に乗る */
+#controls {
   position: fixed;
-  left: 50%;
+  left: calc(16px + env(safe-area-inset-left));
+  right: calc(16px + env(safe-area-inset-right));
   bottom: calc(16px + env(safe-area-inset-bottom));
-  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap-reverse;
+  gap: 8px;
+  pointer-events: none; /* すき間では、下のキャンバスに触れるようにする */
+}
+
+#toolbar,
+#zoom-bar {
   display: flex;
   align-items: center;
-  gap: 4px;
   padding: 4px;
   border-radius: 12px;
   background: var(--bar);
-  color: var(--text);
-  font: 16px/1 system-ui, sans-serif;
-  white-space: nowrap;
-  touch-action: none;
+  pointer-events: auto;
 }
 
 #toolbar button {
-  min-width: 80px;
-  min-height: 48px;
-  padding: 0 16px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
   touch-action: none;
 }
 
-#toolbar button:disabled {
-  opacity: 0.35;
+#zoom-bar {
+  margin-left: auto;
+  padding-left: 16px;
 }
 
-#toolbar button:active:not(:disabled) {
-  background: var(--bar-pressed);
+#zoom-slider {
+  width: 220px;
+  height: 48px;
+  margin: 0;
+  background: transparent;
+  touch-action: none;
+  appearance: none;
+  -webkit-appearance: none;
 }
 
-@media (hover: hover) {
-  #toolbar button:hover:not(:disabled) {
-    background: var(--bar-pressed);
-  }
+/* 真ん中の縦の印が、ちょうど100% */
+#zoom-slider::-webkit-slider-runnable-track {
+  height: 16px;
+  background:
+    linear-gradient(var(--track), var(--track)) center / 2px 100% no-repeat,
+    linear-gradient(var(--track), var(--track)) center / 100% 4px no-repeat;
 }
 
-#toolbar button:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: -2px;
+#zoom-slider::-moz-range-track {
+  height: 16px;
+  background:
+    linear-gradient(var(--track), var(--track)) center / 2px 100% no-repeat,
+    linear-gradient(var(--track), var(--track)) center / 100% 4px no-repeat;
+}
+
+#zoom-slider::-webkit-slider-thumb {
+  width: 28px;
+  height: 28px;
+  margin-top: -6px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text);
+  -webkit-appearance: none;
+}
+
+#zoom-slider::-moz-range-thumb {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text);
 }
 
 #zoom-label {
-  min-width: 72px;
-  padding: 0 12px;
+  width: 72px;
+  padding-right: 12px;
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 480px) {
+  #toolbar button {
+    padding: 0 10px;
+  }
+}
+
+/* ---- お知らせ ---- */
+
+#empty-hint {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  margin: 0;
+  padding: 24px;
+  color: var(--text-dim);
+  text-align: center;
+  pointer-events: none;
+}
+
+#message {
+  position: fixed;
+  top: calc(16px + env(safe-area-inset-top));
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  margin: 0;
+  padding: 12px 20px;
+  border-radius: 12px;
+  background: var(--bar);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+/* ---- ボードの一覧 ---- */
+
+#boards-dialog {
+  width: min(560px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  padding: 16px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--bar);
+  color: inherit;
+}
+
+#boards-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#boards-dialog::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+
+#boards-dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+#boards-dialog h2 {
+  margin: 0 0 0 8px;
+  font-size: 20px;
+}
+
+#boards-list {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  list-style: none;
+}
+
+#boards-list li {
+  border-top: 1px solid var(--bar-pressed);
+}
+
+#boards-list .row {
+  display: flex;
+  align-items: center;
+  min-height: 64px;
+}
+
+#boards-list .open {
+  flex: 1;
+  min-width: 0;
+  padding: 8px;
+  text-align: left;
+}
+
+#boards-list .name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#boards-list .detail {
+  display: block;
+  color: var(--text-dim);
+  font-size: 14px;
+}
+
+#boards-list .question {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 8px;
+  overflow-wrap: anywhere;
+}
+
+#boards-list .danger {
+  color: var(--danger);
+}
+
+#boards-list input {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--track);
+  border-radius: 8px;
+  background: var(--canvas);
+  color: inherit;
+  font: inherit;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+#boards-new {
+  flex: none;
+  background: var(--bar-pressed);
 }

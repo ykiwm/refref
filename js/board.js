@@ -8,7 +8,7 @@
 //   groupId … 所属するグループ。今は常に null（依頼④で使う）
 //
 // 絵そのもの（ピクセル）はここに入れず、pictures.js に id で預ける。
-// item を文字と数字だけにしておくと、そのまま保存できる（依頼②で使う）。
+// item は文字と数字だけなので、そのまま保存できる（storage.js）。
 
 export class Board {
   constructor() {
@@ -19,6 +19,13 @@ export class Board {
 
   get selected() {
     return this.items.find((item) => item.id === this.selectedId) ?? null;
+  }
+
+  /** 中身をまるごと入れ替える（保存したボードを開くとき）。 */
+  replace(items) {
+    this.items = items.toSorted((a, b) => a.z - b.z);
+    this.selectedId = null;
+    this.onChange();
   }
 
   /** 画像を一番手前に加える。 */
@@ -73,7 +80,7 @@ export class Board {
 }
 
 // crypto.randomUUID は https でしか使えないため、家の中の http でも動くよう自前で作る
-function newId() {
+export function newId() {
   const random = Math.random().toString(36).slice(2, 10);
   return `${Date.now().toString(36)}-${random}`;
 }

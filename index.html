@@ -12,11 +12,32 @@
 <body>
   <canvas id="board" aria-label="参考画像ボード"></canvas>
 
-  <div id="toolbar" role="toolbar" aria-label="操作ボタン">
-    <button id="fit-button" type="button">全体を表示</button>
-    <button id="delete-button" type="button" disabled>削除</button>
-    <output id="zoom-label" aria-label="拡大率">100%</output>
+  <p id="empty-hint" hidden>「画像を追加」を押して、参考画像を並べましょう</p>
+  <p id="message" role="status" hidden></p>
+
+  <div id="controls">
+    <div id="toolbar" role="toolbar" aria-label="操作ボタン">
+      <button id="boards-button" type="button" disabled>ボード</button>
+      <button id="add-button" type="button" disabled>画像を追加</button>
+      <button id="fit-button" type="button">全体を表示</button>
+      <button id="delete-button" type="button" disabled>削除</button>
+    </div>
+    <div id="zoom-bar">
+      <input id="zoom-slider" type="range" aria-label="拡大率">
+      <output id="zoom-label" for="zoom-slider">100%</output>
+    </div>
   </div>
+
+  <input id="file-input" type="file" accept="image/*" multiple hidden>
+
+  <dialog id="boards-dialog" aria-labelledby="boards-title">
+    <header>
+      <h2 id="boards-title">ボード</h2>
+      <button id="boards-close" type="button">閉じる</button>
+    </header>
+    <ul id="boards-list"></ul>
+    <button id="boards-new" type="button">新しいボードを作る</button>
+  </dialog>
 
   <script type="module" src="js/main.js"></script>
 </body>

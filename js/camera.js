@@ -14,6 +14,9 @@ export class Camera {
     // ボード座標の (0, 0) が、画面のどこに見えているか
     this.offsetX = 0;
     this.offsetY = 0;
+    // 画面の大きさ
+    this.width = 0;
+    this.height = 0;
     this.onChange = () => {};
   }
 
@@ -34,6 +37,33 @@ export class Camera {
   rectToScreen(rect) {
     const { x, y } = this.toScreen(rect);
     return { x, y, width: rect.width * this.scale, height: rect.height * this.scale };
+  }
+
+  get screenCenter() {
+    return { x: this.width / 2, y: this.height / 2 };
+  }
+
+  /** 画面の大きさが変わっても（タブレットの回転など）、真ん中に見えているものを保つ。 */
+  resize(width, height) {
+    const center = this.toBoard(this.screenCenter);
+    this.width = width;
+    this.height = height;
+    this.#placeAt(center, this.screenCenter);
+    this.onChange();
+  }
+
+  /**
+   * 今の見え方。画面の大きさが違っても同じ所を開けるよう、
+   * 画面の真ん中に見えているボード上の点 (x, y) と拡大率で表す。
+   */
+  get view() {
+    return { ...this.toBoard(this.screenCenter), scale: this.scale };
+  }
+
+  set view({ x, y, scale }) {
+    this.scale = scale;
+    this.#placeAt({ x, y }, this.screenCenter);
+    this.onChange();
   }
 
   /** 画面上の長さぶんだけ、見ている場所をずらす。 */
@@ -61,8 +91,8 @@ export class Camera {
    * ボード上の範囲 bounds が、画面上の範囲 area にちょうど収まるようにする。
    * 「すべて収める」ことを優先するので、必要なら5%より小さくする。
    */
-  fit(bounds, area) {
-    this.scale = Math.min(area.width / bounds.width, area.height / bounds.height, MAX_SCALE);
+  fit(bounds, area, maxScale = MAX_SCALE) {
+    this.scale = Math.min(area.width / bounds.width, area.height / bounds.height, maxScale);
     this.#placeAt(centerOf(bounds), centerOf(area));
     this.onChange();
   }

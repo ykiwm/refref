@@ -38,7 +38,9 @@ export function attachInput({ canvas, camera, board }) {
   canvas.addEventListener('mousedown', (event) => {
     if (event.button === 1) event.preventDefault(); // ホイールボタンの自動スクロール
   });
-  window.addEventListener('contextmenu', (event) => event.preventDefault()); // 長押しメニュー
+  window.addEventListener('contextmenu', (event) => {
+    if (!event.target.closest('input[type="text"]')) event.preventDefault(); // 長押しメニュー
+  });
   window.addEventListener('wheel', onWheel, { passive: false }); // Ctrl＋ホイールのページ拡大
 
   function onDown(event) {
@@ -102,6 +104,8 @@ export function attachInput({ canvas, camera, board }) {
   }
 
   function onWheel(event) {
+    // ボード一覧の中では、ふつうのスクロールを許す
+    if (event.target.closest('dialog') && !event.ctrlKey) return;
     event.preventDefault();
     if (event.target !== canvas) return;
     // 回転量の単位は、ブラウザによってピクセルだったり行だったりする

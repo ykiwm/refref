@@ -6,7 +6,7 @@ const FRAME_COLOR = '#4db2ff';
 const HANDLE_SIZE = 14;
 
 // 絵の1ドットが画面でこの大きさ以上になったら、ぼかさずくっきり描く
-const CRISP_FROM = 3;
+const CRISP_FROM = 2;
 
 export class Renderer {
   constructor(canvas) {
@@ -33,11 +33,18 @@ export class Renderer {
     context.fillRect(0, 0, this.width, this.height);
 
     for (const item of board.items) {
-      const source = pictures.get(item.id);
-      if (source) this.#drawPicture(source, camera.rectToScreen(item));
+      const rect = camera.rectToScreen(item);
+      if (!this.#isVisible(rect)) continue;
+      const source = pictures.get(item.id, rect.width * this.pixelRatio);
+      if (source) this.#drawPicture(source, rect);
+      else this.#drawMissing(rect);
     }
 
     if (board.selected) this.#drawFrame(camera.rectToScreen(board.selected));
+  }
+
+  #isVisible({ x, y, width, height }) {
+    return x < this.width && y < this.height && x + width > 0 && y + height > 0;
   }
 
   #drawPicture(source, rect) {
@@ -45,6 +52,12 @@ export class Renderer {
     context.imageSmoothingEnabled = rect.width / source.width < CRISP_FROM;
     context.imageSmoothingQuality = 'medium';
     context.drawImage(source, rect.x, rect.y, rect.width, rect.height);
+  }
+
+  // 絵を読み込めなかった画像は、消えたと思わせないよう灰色の四角で示す
+  #drawMissing(rect) {
+    this.context.fillStyle = '#4a4a4a';
+    this.context.fillRect(rect.x, rect.y, rect.width, rect.height);
   }
 
   // 枠と持ち手は、拡大率に関係なくいつも同じ太さ・大きさで描く
