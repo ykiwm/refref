@@ -99,8 +99,22 @@ button:active:not(:disabled) {
   pointer-events: auto;
 }
 
+#toolbar {
+  flex-wrap: wrap;
+}
+
 #toolbar button {
   touch-action: none;
+}
+
+#toolbar button[aria-pressed='true'] {
+  background: var(--focus);
+  color: #10202c;
+}
+
+/* 「グループ化」と「グループ解除」で文字が変わっても、幅が変わらないようにする */
+#group-button {
+  min-width: 128px;
 }
 
 #zoom-bar {

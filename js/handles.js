@@ -8,9 +8,6 @@ export const CORNERS = [
   { fx: 1, fy: 1, cursor: 'nwse-resize' },
 ];
 
-// これより小さくはできない（長いほうの辺の長さ・ボード座標）
-const MIN_SIDE = 8;
-
 export function cornerPoint(rect, corner) {
   return {
     x: rect.x + rect.width * corner.fx,
@@ -37,18 +34,17 @@ export function cornerAt(screenRect, point, reach) {
 }
 
 /**
- * 持ち手を (dx, dy) だけ動かしたときの、新しい位置と大きさ。
- * 向かい側の角は動かさず、縦横の比率を保つ。
+ * 持ち手を (dx, dy) だけ動かしたときの、枠の新しい位置と大きさ。
+ * 向かい側の角は動かさず、縦横の比率を保つ。minRatio より小さい倍率にはしない。
  */
-export function resizeRect(start, corner, dx, dy) {
+export function resizeRect(start, corner, dx, dy, minRatio) {
   // 向かい側の角から、つかんだ角へ向かう対角線
   const diagonalX = start.width * (corner.fx ? 1 : -1);
   const diagonalY = start.height * (corner.fy ? 1 : -1);
   // 指の動きのうち、対角線に沿ったぶんだけを倍率に使う
   const along = dx * diagonalX + dy * diagonalY;
   const wanted = 1 + along / (diagonalX ** 2 + diagonalY ** 2);
-  const smallest = Math.min(1, MIN_SIDE / Math.max(start.width, start.height));
-  const ratio = Math.max(wanted, smallest);
+  const ratio = Math.max(wanted, minRatio);
 
   const width = start.width * ratio;
   const height = start.height * ratio;

@@ -12,8 +12,8 @@ export class Workspace {
   #timer = null;
   #queue = Promise.resolve();
 
-  constructor({ board, camera, pictures, storage, notify }) {
-    Object.assign(this, { board, camera, pictures, storage, notify });
+  constructor({ board, camera, selection, pictures, storage, notify }) {
+    Object.assign(this, { board, camera, selection, pictures, storage, notify });
     this.current = null; // 開いているボードの { id, name, revision }
   }
 
@@ -136,6 +136,7 @@ export class Workspace {
     this.current = { id: record.id, name: record.name, revision: record.revision };
     this.pictures.replace(pictures);
     this.board.replace(record.items);
+    this.selection.clear();
     this.camera.view = record.view;
     this.#dirty = false; // 開いただけなので、保存し直す必要はない
     localStorage.setItem(LAST_BOARD_KEY, record.id);

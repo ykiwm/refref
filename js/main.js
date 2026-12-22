@@ -7,6 +7,7 @@ import { importFiles } from './importer.js';
 import { attachInput } from './input.js';
 import { Pictures } from './pictures.js';
 import { Renderer } from './renderer.js';
+import { Selection } from './selection.js';
 import { takeSharedFiles } from './share-inbox.js';
 import { Storage } from './storage.js';
 import { Workspace } from './workspace.js';
@@ -19,6 +20,8 @@ const boardsButton = $('#boards-button');
 const boardsDialog = $('#boards-dialog');
 const addButton = $('#add-button');
 const fitButton = $('#fit-button');
+const multiButton = $('#multi-button');
+const groupButton = $('#group-button');
 const deleteButton = $('#delete-button');
 const fileInput = $('#file-input');
 const emptyHint = $('#empty-hint');
@@ -29,17 +32,29 @@ const MESSAGE_TIME = 6000;
 
 const board = new Board();
 const camera = new Camera();
+const selection = new Selection(board);
 const pictures = new Pictures();
 const renderer = new Renderer(canvas);
 const zoomBar = new ZoomBar({ slider: $('#zoom-slider'), label: $('#zoom-label'), camera });
-const workspace = new Workspace({ board, camera, pictures, storage: new Storage(), notify });
+const workspace = new Workspace({
+  board,
+  camera,
+  selection,
+  pictures,
+  storage: new Storage(),
+  notify,
+});
 
 // ---- 画面の更新 ----
 
 function refresh() {
-  renderer.draw(camera, board, pictures);
+  renderer.draw(camera, board, selection, pictures);
   zoomBar.show(camera.scale);
-  deleteButton.disabled = board.selected === null;
+  const { items, groupId } = selection;
+  multiButton.setAttribute('aria-pressed', selection.isMulti);
+  groupButton.textContent = groupId ? 'グループ解除' : 'グループ化';
+  groupButton.disabled = items.length < 2;
+  deleteButton.disabled = items.length === 0;
   emptyHint.hidden = !workspace.current || board.items.length > 0;
   if (workspace.current) document.title = `${workspace.current.name} - 参考画像ボード`;
 }
@@ -109,10 +124,31 @@ async function addFiles(files, { isShared = false } = {}) {
 }
 
 function deleteSelected() {
-  const id = board.selectedId;
-  if (id === null) return;
-  board.remove(id);
-  pictures.delete(id);
+  const { items } = selection;
+  if (items.length === 0) return;
+  // 取り消しができないので、何枚もまとめて消すときは確かめる
+  if (items.length > 1 && !confirm(`${items.length}枚の画像を削除しますか？元には戻せません。`)) return;
+  board.remove(items);
+  selection.clear();
+  for (const { id } of items) pictures.delete(id);
+}
+
+function toggleMulti() {
+  selection.setMulti(!selection.isMulti);
+  notify(selection.isMulti ? '画像を順に押すか、なぞって囲むと、まとめて選べます。' : '');
+}
+
+function toggleGroup() {
+  const { items, groupId } = selection;
+  if (groupId) {
+    board.ungroup(items);
+    selection.clear(); // 選んだままだと一緒に動き、解除されていないように見えてしまう
+    notify('グループを解除しました。');
+  } else {
+    board.group(items);
+    selection.setMulti(false);
+    notify(`${items.length}枚をグループにしました。`);
+  }
 }
 
 // Androidでは、画像だけを求めると写真専用の選択画面が開き、フォルダから探せない。
@@ -130,6 +166,8 @@ fitButton.addEventListener('click', () => {
   const bounds = board.bounds();
   if (bounds) showArea(bounds);
 });
+multiButton.addEventListener('click', toggleMulti);
+groupButton.addEventListener('click', toggleGroup);
 deleteButton.addEventListener('click', deleteSelected);
 window.addEventListener('keydown', (event) => {
   // 一覧で名前を書き直しているときの Delete で、画像が消えないようにする
@@ -161,9 +199,10 @@ function onChange() {
 }
 
 onResize();
-attachInput({ canvas, camera, board });
+attachInput({ canvas, camera, board, selection });
 board.onChange = onChange;
 camera.onChange = onChange;
+selection.onChange = requestRefresh; // 何を選んでいるかは保存しない
 pictures.onLoad = requestRefresh;
 pictures.onUpgrade = () => workspace.markChanged();
 await workspace.start();

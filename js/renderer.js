@@ -1,8 +1,11 @@
 // 描画：カメラとボードの今の状態を、画面の canvas に描く。
 
+import { boundsOf } from './board.js';
 import { CORNERS, cornerPoint } from './handles.js';
 
 const FRAME_COLOR = '#4db2ff';
+const AREA_COLOR = 'rgb(77 178 255 / 20%)';
+const MEMBER_LINE = 5; // まとめて選んだ画像の、1枚ずつの縁の太さ
 const HANDLE_SIZE = 14;
 
 // 絵の1ドットが画面でこの大きさ以上になったら、ぼかさずくっきり描く
@@ -26,7 +29,7 @@ export class Renderer {
     this.canvas.height = Math.round(this.height * this.pixelRatio);
   }
 
-  draw(camera, board, pictures) {
+  draw(camera, board, selection, pictures) {
     const { context } = this;
     context.setTransform(this.pixelRatio, 0, 0, this.pixelRatio, 0, 0);
     context.fillStyle = this.background;
@@ -42,7 +45,29 @@ export class Renderer {
     }
     pictures.endFrame();
 
-    if (board.selected) this.#drawFrame(camera.rectToScreen(board.selected));
+    this.#drawSelection(camera, board, selection);
+  }
+
+  #drawSelection(camera, board, selection) {
+    const { items, area } = selection;
+    if (items.length > 1) {
+      for (const item of items) this.#drawOutline(camera.rectToScreen(item), MEMBER_LINE);
+    }
+    if (selection.isSolo && items.length === 1) {
+      // 1枚だけを選んでいても、どのグループの中かが分かるようにする
+      this.#drawOutline(camera.rectToScreen(boundsOf(board.unitOf(items[0]))), 2, [6, 6]);
+    }
+    if (items.length > 0) this.#drawFrame(camera.rectToScreen(boundsOf(items)));
+
+    if (area) {
+      for (const item of selection.itemsIn(area)) {
+        this.#drawOutline(camera.rectToScreen(item), MEMBER_LINE);
+      }
+      const rect = camera.rectToScreen(area);
+      this.context.fillStyle = AREA_COLOR;
+      this.context.fillRect(rect.x, rect.y, rect.width, rect.height);
+      this.#drawOutline(rect, 1);
+    }
   }
 
   #isVisible({ x, y, width, height }) {
@@ -62,7 +87,17 @@ export class Renderer {
     this.context.fillRect(rect.x, rect.y, rect.width, rect.height);
   }
 
-  // 枠と持ち手は、拡大率に関係なくいつも同じ太さ・大きさで描く
+  // 線や持ち手は、拡大率に関係なくいつも同じ太さ・大きさで描く
+
+  #drawOutline(rect, lineWidth, dash = []) {
+    const { context } = this;
+    context.lineWidth = lineWidth;
+    context.strokeStyle = FRAME_COLOR;
+    context.setLineDash(dash);
+    context.strokeRect(rect.x, rect.y, rect.width, rect.height);
+    context.setLineDash([]);
+  }
+
   #drawFrame(rect) {
     const { context } = this;
     context.lineWidth = 2;

@@ -1,8 +1,9 @@
-// 指・ペン・マウスの操作を読み取り、カメラとボードを動かす。
+// 指・ペン・マウスの操作を読み取り、カメラ・ボード・選択を動かす。
 //
 // 1本目が触れた時点では、軽く押したのか、なぞるのか、まだ分からない。
 // そこでまず 'press'（様子見）とし、少し動いたら、触れた場所に応じて
 //   'move'（画像の移動） 'resize'（大きさ変更） 'pan'（キャンバスの移動）
+//   'area'（範囲選択。複数選択のモードか、Shiftキーを押しているとき）
 // に切り替える。動かないまま離れたら「軽く押した」とみなす。
 // 2本目が触れたら 'pinch'（2本指の移動と拡大縮小）になる。
 
@@ -24,9 +25,16 @@ const SECOND_FINGER_DELAY = 300;
 // 指どうしが近すぎると倍率が暴れるので、間隔はこれより短く数えない
 const MIN_FINGER_GAP = 24;
 
-export function attachInput({ canvas, camera, board }) {
+// この時間（ミリ秒）以内に同じ画像を2回押したら、ダブルクリックとみなす
+const DOUBLE_TAP_TIME = 400;
+
+// 画像はこれより小さくできない（長いほうの辺の長さ・ボード座標）
+const MIN_SIDE = 8;
+
+export function attachInput({ canvas, camera, board, selection }) {
   const pointers = new Map(); // 今触れている指など：pointerId → 画面座標
   let gesture = null; // 今している操作
+  let lastTap = { item: null, time: -Infinity };
 
   canvas.addEventListener('pointerdown', onDown);
   canvas.addEventListener('pointermove', onMove);
@@ -58,11 +66,13 @@ export function attachInput({ canvas, camera, board }) {
         start: point,
         startTime: event.timeStamp,
         slop: feel.slop,
-        target: isMiddle ? { kind: 'pan' } : targetAt(point, feel.reach),
+        target: isMiddle ? { kind: 'pan' } : targetAt(point, feel.reach, event.shiftKey),
+        withShift: event.shiftKey,
         canTap: !isMiddle,
       };
     } else if (pointers.size === 2) {
       if (event.timeStamp - gesture.startTime < SECOND_FINGER_DELAY) undoItemChange();
+      selection.setArea(null);
       gesture = { kind: 'pinch' };
     }
   }
@@ -70,7 +80,7 @@ export function attachInput({ canvas, camera, board }) {
   function onMove(event) {
     const point = pointOf(event);
     if (!pointers.has(event.pointerId)) {
-      if (event.pointerType === 'mouse') showCursor(point);
+      if (event.pointerType === 'mouse') showCursor(point, event.shiftKey);
       return;
     }
 
@@ -92,7 +102,12 @@ export function attachInput({ canvas, camera, board }) {
 
   function onUp(event) {
     if (!pointers.has(event.pointerId)) return;
-    if (gesture.kind === 'press' && gesture.canTap) tap(gesture);
+    if (gesture.kind === 'press' && gesture.canTap) tap(gesture, event.timeStamp);
+    if (gesture.kind === 'area') {
+      const { area } = selection;
+      selection.setArea(null);
+      selection.addArea(area);
+    }
     release(event.pointerId);
   }
 
@@ -100,6 +115,7 @@ export function attachInput({ canvas, camera, board }) {
   function onCancel(event) {
     if (!pointers.has(event.pointerId)) return;
     undoItemChange();
+    selection.setArea(null);
     release(event.pointerId);
   }
 
@@ -117,22 +133,26 @@ export function attachInput({ canvas, camera, board }) {
   }
 
   /** その場所からなぞり始めたら、何が起きるか。 */
-  function targetAt(point, reach) {
-    const item = board.selected;
-    if (item) {
-      const corner = cornerAt(camera.rectToScreen(item), point, reach);
-      if (corner) return { kind: 'resize', item, corner };
-      if (contains(item, camera.toBoard(point))) return { kind: 'move', item };
+  function targetAt(point, reach, withShift) {
+    const { items, bounds } = selection;
+    if (bounds) {
+      const corner = cornerAt(camera.rectToScreen(bounds), point, reach);
+      if (corner) return { kind: 'resize', corner };
+      const boardPoint = camera.toBoard(point);
+      if (items.some((item) => contains(item, boardPoint))) return { kind: 'move' };
     }
-    return { kind: 'pan' };
+    return { kind: selection.isMulti || withShift ? 'area' : 'pan' };
   }
 
   function beginDrag() {
     const { target, start, startTime } = gesture;
     gesture = { ...target, startTime, last: start, startBoard: camera.toBoard(start) };
-    if (target.item) {
-      const { x, y, width, height } = target.item;
-      gesture.startRect = { x, y, width, height };
+    if (target.kind === 'move' || target.kind === 'resize') {
+      gesture.startBounds = selection.bounds;
+      gesture.startRects = selection.items.map((item) => {
+        const { x, y, width, height } = item;
+        return [item, { x, y, width, height }];
+      });
     }
   }
 
@@ -142,23 +162,61 @@ export function attachInput({ canvas, camera, board }) {
       gesture.last = point;
       return;
     }
-    const { item, corner, startRect, startBoard } = gesture;
+    const { startBoard } = gesture;
     const now = camera.toBoard(point);
     const dx = now.x - startBoard.x;
     const dy = now.y - startBoard.y;
-    board.setRect(
-      item,
-      gesture.kind === 'move'
-        ? { x: startRect.x + dx, y: startRect.y + dy }
-        : resizeRect(startRect, corner, dx, dy),
+    if (gesture.kind === 'area') {
+      selection.setArea({
+        x: Math.min(startBoard.x, now.x),
+        y: Math.min(startBoard.y, now.y),
+        width: Math.abs(dx),
+        height: Math.abs(dy),
+      });
+    } else if (gesture.kind === 'move') {
+      board.setRects(gesture.startRects.map(([item, { x, y }]) => [item, { x: x + dx, y: y + dy }]));
+    } else {
+      resizeSelection(dx, dy);
+    }
+  }
+
+  /** 選んでいる画像を囲む枠の大きさを変え、中の画像も同じ倍率で変える。 */
+  function resizeSelection(dx, dy) {
+    const { startBounds, startRects, corner } = gesture;
+    // 一番小さい画像が、小さくなりすぎない倍率まで
+    const longSides = startRects.map(([, { width, height }]) => Math.max(width, height));
+    const minRatio = Math.min(1, MIN_SIDE / Math.min(...longSides));
+    const bounds = resizeRect(startBounds, corner, dx, dy, minRatio);
+    const ratio = bounds.width / startBounds.width;
+    board.setRects(
+      startRects.map(([item, { x, y, width, height }]) => [
+        item,
+        {
+          x: bounds.x + (x - startBounds.x) * ratio,
+          y: bounds.y + (y - startBounds.y) * ratio,
+          width: width * ratio,
+          height: height * ratio,
+        },
+      ]),
     );
   }
 
-  function tap({ start, target }) {
+  function tap({ start, target, withShift }, time) {
     const item = board.itemAt(camera.toBoard(start));
-    if (item) board.select(item.id);
-    // 持ち手は枠の外側にもはみ出しているので、そこを押しただけでは選択を外さない
-    else if (target.kind !== 'resize') board.select(null);
+    const isDouble = item && item === lastTap.item && time - lastTap.time < DOUBLE_TAP_TIME;
+    lastTap = { item, time };
+
+    if (!item) {
+      // 持ち手は枠の外側にもはみ出しているので、そこを押しただけでは選択を外さない。
+      // Shiftキーで選び足している途中の押しまちがいでも外さない
+      if (target.kind !== 'resize' && !withShift) selection.clear();
+    } else if (selection.isMulti || withShift) {
+      selection.toggle(item);
+    } else if (isDouble && item.groupId) {
+      selection.selectSolo(item);
+    } else if (!(selection.isSolo && selection.has(item))) {
+      selection.select(item);
+    }
   }
 
   function release(pointerId) {
@@ -181,7 +239,7 @@ export function attachInput({ canvas, camera, board }) {
   }
 
   function undoItemChange() {
-    if (gesture.startRect) board.setRect(gesture.item, gesture.startRect);
+    if (gesture.startRects) board.setRects(gesture.startRects);
   }
 
   /** 先に触れた2本の指の、間の点と間隔。 */
@@ -193,9 +251,9 @@ export function attachInput({ canvas, camera, board }) {
     };
   }
 
-  function showCursor(point) {
-    const target = targetAt(point, FEEL.mouse.reach);
-    canvas.style.cursor = { resize: target.corner?.cursor, move: 'move', pan: 'default' }[target.kind];
+  function showCursor(point, withShift) {
+    const { kind, corner } = targetAt(point, FEEL.mouse.reach, withShift);
+    canvas.style.cursor = { resize: corner?.cursor, move: 'move', area: 'crosshair', pan: 'default' }[kind];
   }
 }
 
