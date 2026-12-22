@@ -1,7 +1,6 @@
 // 作業場：今どのボードを開いているかを覚え、自動で保存し、別のボードに切り替える。
 
 import { newId } from './board.js';
-import { decodePicture } from './pictures.js';
 import { ConflictError } from './storage.js';
 
 const SAVE_INTERVAL = 300; // 変わり続けている間も、この間隔（ミリ秒）で保存する
@@ -134,20 +133,8 @@ export class Workspace {
     }
     const { record, pictures } = saved;
 
-    // 大きな写真を一度に開くとメモリが足りなくなるので、1枚ずつ順に開く
-    const entries = new Map();
-    for (const [index, { id: pictureId, blob }] of pictures.entries()) {
-      this.notify(`開いています… ${index + 1} / ${pictures.length}`, { stay: true });
-      try {
-        entries.set(pictureId, await decodePicture(blob));
-      } catch (error) {
-        console.warn('開けなかった絵:', pictureId, error);
-      }
-    }
-    this.notify('');
-
     this.current = { id: record.id, name: record.name, revision: record.revision };
-    this.pictures.replace(entries);
+    this.pictures.replace(pictures);
     this.board.replace(record.items);
     this.camera.view = record.view;
     this.#dirty = false; // 開いただけなので、保存し直す必要はない

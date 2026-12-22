@@ -157,6 +157,8 @@ onResize();
 attachInput({ canvas, camera, board });
 board.onChange = onChange;
 camera.onChange = onChange;
+pictures.onLoad = requestRefresh;
+pictures.onUpgrade = () => workspace.markChanged();
 await workspace.start();
 setReady(true);
 refresh();

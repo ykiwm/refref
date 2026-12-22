@@ -1,6 +1,6 @@
 // 画像の読み込み：選ばれたファイルを絵にして、ボードの空いている所に並べる。
 
-import { decodePicture } from './pictures.js';
+import { preparePicture } from './pictures.js';
 
 // 元の大きさがばらばらでも見やすく並ぶよう、長いほうの辺をこの範囲にそろえる。
 // 小さくするのは置いたときの見た目だけで、絵そのものは元の細かさのまま残る
@@ -8,29 +8,35 @@ const LONG_SIDE_MAX = 400;
 const LONG_SIDE_MIN = 200;
 const GAP = 40;
 
+const WORKERS = 3; // 同時に読み込む枚数。増やすと速いが、メモリを多く使う
+
 /**
- * ファイルを順に読み込んでボードに加える。
+ * ファイルを読み込んでボードに加える。
  * 戻り値は、並べた範囲（1枚も読めなければ null）と、読めなかった枚数。
  */
 export async function importFiles(files, board, pictures, onProgress) {
-  const loaded = [];
-  for (const [index, file] of files.entries()) {
-    onProgress(index + 1, files.length);
-    try {
-      // 動画などの大きなファイルを、むだに読み込まないようにする（種類が不明なら試す）
-      if (file.type && !file.type.startsWith('image/')) throw new Error('画像ではない');
-      // 選んだファイルは後から読めなくなることがあるので、中身を先に写し取る
-      const blob = new Blob([await file.arrayBuffer()], { type: file.type });
-      loaded.push(await decodePicture(blob));
-    } catch (error) {
-      console.warn('読み込めなかった画像:', file.name, error);
+  const results = new Array(files.length).fill(null); // 選んだ順を保つため、番号の場所に入れる
+  let started = 0;
+  let finished = 0;
+  onProgress(0, files.length);
+  async function work() {
+    while (started < files.length) {
+      const index = started++;
+      try {
+        results[index] = await readFile(files[index]);
+      } catch (error) {
+        console.warn('読み込めなかった画像:', files[index].name, error);
+      }
+      onProgress(++finished, files.length);
     }
   }
+  await Promise.all(Array.from({ length: WORKERS }, work));
 
+  const loaded = results.filter(Boolean);
   const failed = files.length - loaded.length;
   if (loaded.length === 0) return { area: null, failed };
 
-  const { rects, width, height } = arrange(loaded.map(({ image }) => initialSize(image)));
+  const { rects, width, height } = arrange(loaded.map(({ data }) => initialSize(data)));
   const origin = freePlace(board.bounds(), width, height);
   loaded.forEach((picture, i) => {
     const { x, y, ...size } = rects[i];
@@ -40,7 +46,15 @@ export async function importFiles(files, board, pictures, onProgress) {
   return { area: { ...origin, width, height }, failed };
 }
 
-function initialSize({ naturalWidth: width, naturalHeight: height }) {
+async function readFile(file) {
+  // 動画などの大きなファイルを、むだに読み込まないようにする（種類が不明なら試す）
+  if (file.type && !file.type.startsWith('image/')) throw new Error('画像ではない');
+  // 選んだファイルは後から読めなくなることがあるので、中身を先に写し取る
+  const blob = new Blob([await file.arrayBuffer()], { type: file.type });
+  return preparePicture(blob);
+}
+
+function initialSize({ width, height }) {
   const longSide = Math.max(width, height);
   let ratio = 1;
   if (longSide > LONG_SIDE_MAX) ratio = LONG_SIDE_MAX / longSide;

@@ -3,7 +3,9 @@
 //   boards   … ボード1枚ごとの記録
 //              { id, name, items, view, revision, updatedAt }
 //   pictures … 画像ファイルの中身
-//              { id（item と同じ）, boardId, blob }
+//              { id（item と同じ）, boardId, blob, width, height, thumb, preview }
+//              blob は元の画像、thumb と preview は縮小版（pictures.js）。
+//              依頼②のころに保存した絵には blob しかなく、開いたときに残りを書き足す
 //
 // revision は保存のたびに1ずつ増える番号。自分の知っている番号と違っていたら、
 // 別のタブが先に書きかえたということなので、上書きせずに ConflictError を出す。
@@ -57,7 +59,7 @@ export class Storage {
 
     const revision = record.revision + 1;
     boards.put({ ...record, revision, updatedAt: Date.now() });
-    for (const { id, blob } of newPictures) pictures.put({ id, boardId: record.id, blob });
+    for (const picture of newPictures) pictures.put({ ...picture, boardId: record.id });
     await finished;
     return revision;
   }

@@ -32,13 +32,15 @@ export class Renderer {
     context.fillStyle = this.background;
     context.fillRect(0, 0, this.width, this.height);
 
+    pictures.beginFrame();
     for (const item of board.items) {
       const rect = camera.rectToScreen(item);
       if (!this.#isVisible(rect)) continue;
-      const source = pictures.get(item.id, rect.width * this.pixelRatio);
-      if (source) this.#drawPicture(source, rect);
+      const picture = pictures.get(item.id, Math.max(rect.width, rect.height) * this.pixelRatio);
+      if (picture) this.#drawPicture(picture, rect);
       else this.#drawMissing(rect);
     }
+    pictures.endFrame();
 
     if (board.selected) this.#drawFrame(camera.rectToScreen(board.selected));
   }
@@ -47,14 +49,14 @@ export class Renderer {
     return x < this.width && y < this.height && x + width > 0 && y + height > 0;
   }
 
-  #drawPicture(source, rect) {
+  #drawPicture({ bitmap, isOriginal }, rect) {
     const { context } = this;
-    context.imageSmoothingEnabled = rect.width / source.width < CRISP_FROM;
+    context.imageSmoothingEnabled = !isOriginal || rect.width / bitmap.width < CRISP_FROM;
     context.imageSmoothingQuality = 'medium';
-    context.drawImage(source, rect.x, rect.y, rect.width, rect.height);
+    context.drawImage(bitmap, rect.x, rect.y, rect.width, rect.height);
   }
 
-  // 絵を読み込めなかった画像は、消えたと思わせないよう灰色の四角で示す
+  // まだ読み込めていない画像や、読み込めなかった画像は、灰色の四角で場所を示す
   #drawMissing(rect) {
     this.context.fillStyle = '#4a4a4a';
     this.context.fillRect(rect.x, rect.y, rect.width, rect.height);
