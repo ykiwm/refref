@@ -64,6 +64,12 @@ export class Animations {
     return this.#entries.get(item.id)?.count ?? 0;
   }
 
+  /** コマを取り出すもと：{ blob, type }。動く画像でなければ null。 */
+  sourceOf(item) {
+    const { blob, type } = this.#entries.get(item.id) ?? {};
+    return type ? { blob, type } : null;
+  }
+
   /** コマ送りをしそうな（選んでいる）画像。止まっていても、すぐ動かせるよう用意しておく。 */
   focus(items) {
     this.#focused = new Set(items.map((item) => item.id));

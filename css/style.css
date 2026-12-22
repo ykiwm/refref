@@ -109,7 +109,8 @@ button:active:not(:disabled) {
   touch-action: none;
 }
 
-#toolbar button[aria-pressed='true'] {
+#toolbar button[aria-pressed='true'],
+#play-bar button[aria-pressed='true'] {
   background: var(--focus);
   color: #10202c;
 }
@@ -131,7 +132,7 @@ button:active:not(:disabled) {
 }
 
 #play-button {
-  min-width: 112px;
+  min-width: 80px;
 }
 
 #play-bar svg {
@@ -151,6 +152,47 @@ button:active:not(:disabled) {
   padding-right: 12px;
   text-align: center;
   font-variant-numeric: tabular-nums;
+}
+
+/* ---- コマの一覧：ほかのバーの上の行に、中身の幅だけ広がる ---- */
+
+#frame-strip {
+  order: 2;
+  flex: 0 0 100%;
+}
+
+#frame-strip .panel {
+  --content-width: 0px;
+  position: relative;
+  box-sizing: content-box;
+  width: min(var(--content-width), 100% - 16px);
+  height: 76px; /* 絵の高さ 64 と、横送りの棒の場所 */
+  padding: 8px 8px 0;
+  border-radius: 12px;
+  background: var(--bar);
+  pointer-events: auto;
+}
+
+#frame-strip canvas {
+  display: block;
+  width: 100%;
+  height: 64px;
+}
+
+/* 絵の上に重なる透明な枠。押すのも横に送るのも、ここで受け取る */
+#frame-strip .scroller {
+  position: absolute;
+  inset: 8px 8px 0;
+  overflow: auto hidden;
+  overscroll-behavior: contain;
+  touch-action: pan-x;
+  outline: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--track) transparent;
+}
+
+#frame-strip .spacer {
+  height: 64px;
 }
 
 #zoom-bar {
@@ -231,7 +273,16 @@ button:active:not(:disabled) {
   }
 
   #play-button {
-    min-width: 64px;
+    min-width: 56px;
+  }
+
+  #speed-button {
+    min-width: 60px;
+  }
+
+  #frame-counter {
+    min-width: 76px;
+    padding-right: 0;
   }
 }
 

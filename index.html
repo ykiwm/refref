@@ -42,6 +42,15 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5h3v14h-3zM4 5v14l11-7z"/></svg>
       </button>
       <span id="frame-counter"></span>
+      <button id="strip-button" type="button" aria-label="コマの一覧" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h10v14H3zM15 5h2v14h-2zM19 5h2v14h-2z"/></svg>
+      </button>
+    </div>
+    <div id="frame-strip" hidden>
+      <div class="panel">
+        <canvas></canvas>
+        <div class="scroller" tabindex="-1" aria-label="コマの一覧"><div class="spacer"></div></div>
+      </div>
     </div>
     <div id="zoom-bar">
       <input id="zoom-slider" type="range" aria-label="拡大率">

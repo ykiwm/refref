@@ -53,7 +53,7 @@ const groupTools = new GroupTools({
   camera,
 });
 const zoomBar = new ZoomBar({ slider: $('#zoom-slider'), label: $('#zoom-label'), camera });
-const playBar = new PlayBar({ bar: $('#play-bar'), board, selection, animations });
+const playBar = new PlayBar({ bar: $('#play-bar'), strip: $('#frame-strip'), board, selection, animations });
 const workspace = new Workspace({
   board,
   camera,
