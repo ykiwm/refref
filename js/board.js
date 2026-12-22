@@ -7,18 +7,30 @@
 //   z       … 重なり順。大きいほど手前
 //   groupId … 所属するグループの名札。どこにも入っていなければ null
 //
+// グループ1つのデータ（group）の形：
+//   id … グループの名札   name … 名前   color … 台紙の色
+//
 // 絵そのもの（ピクセル）はここに入れず、pictures.js に id で預ける。
 // item は文字と数字だけなので、そのまま保存できる（storage.js）。
 
+export const DEFAULT_GROUP_COLOR = '#5c5c5c';
+
 export class Board {
+  #groups = new Map(); // id → group
+
   constructor() {
     this.items = []; // いつも奥から手前の順（z の小さい順）に並べておく
     this.onChange = () => {};
   }
 
   /** 中身をまるごと入れ替える（保存したボードを開くとき）。 */
-  replace(items) {
+  replace(items, groups = []) {
     this.items = items.toSorted((a, b) => a.z - b.z);
+    this.#groups = new Map(groups.map((group) => [group.id, { ...group }]));
+    // 名前や色を持つ前に作ったグループには、ここで付ける
+    for (const { groupId } of this.items) {
+      if (groupId && !this.#groups.has(groupId)) this.#addGroup({ id: groupId });
+    }
     this.onChange();
   }
 
@@ -35,6 +47,7 @@ export class Board {
     this.items = this.items.filter((item) => !removed.has(item));
     // 残りが1枚になったグループは、もうグループではない
     for (const item of this.items) if (this.unitOf(item).length === 1) item.groupId = null;
+    this.#dropEmptyGroups();
     this.onChange();
   }
 
@@ -58,27 +71,68 @@ export class Board {
     this.onChange();
   }
 
-  /** ひとまとまりで扱う画像の一覧：グループならその全部、そうでなければその1枚。 */
-  unitOf(item) {
-    if (!item.groupId) return [item];
-    return this.items.filter((other) => other.groupId === item.groupId);
+  // ---- グループ ----
+
+  /** すべてのグループ。奥から手前の順（一番手前の画像どうしで比べる）。 */
+  get groups() {
+    const ids = new Set(this.items.toReversed().map((item) => item.groupId).filter(Boolean));
+    return [...ids].reverse().map((id) => this.#groups.get(id));
   }
 
-  /** 1つのグループにまとめる。別のグループの画像が混ざっていたら、新しいほうに入れ直す。 */
+  groupById(id) {
+    return this.#groups.get(id) ?? null;
+  }
+
+  membersOf(groupId) {
+    return this.items.filter((item) => item.groupId === groupId);
+  }
+
+  /** ひとまとまりで扱う画像の一覧：グループならその全部、そうでなければその1枚。 */
+  unitOf(item) {
+    return item.groupId ? this.membersOf(item.groupId) : [item];
+  }
+
+  /**
+   * 1つのグループにまとめる。すでにグループの画像が混ざっていたら、その名前と色を引き継ぐ
+   * （グループに画像を足したいときのため）。
+   */
   group(items) {
-    const groupId = newId();
-    for (const item of items) item.groupId = groupId;
+    const source = this.#groups.get(items.find((item) => item.groupId)?.groupId);
+    const id = newId();
+    this.#addGroup({ ...source, id });
+    for (const item of items) item.groupId = id;
+    this.#dropEmptyGroups();
     this.onChange();
   }
 
   ungroup(items) {
     for (const item of items) item.groupId = null;
+    this.#dropEmptyGroups();
     this.onChange();
   }
 
-  /** ボード上の点にある、一番手前の画像。なければ null。 */
-  itemAt(point) {
-    return this.items.findLast((item) => contains(item, point)) ?? null;
+  /** グループの名前や色を変える。changes には変えたい欄だけ入れればよい。 */
+  updateGroup(id, changes) {
+    const group = this.#groups.get(id);
+    if (!group) return;
+    Object.assign(group, changes);
+    this.onChange();
+  }
+
+  #addGroup({ id, name = this.#nextGroupName(), color = DEFAULT_GROUP_COLOR }) {
+    this.#groups.set(id, { id, name, color });
+  }
+
+  #nextGroupName() {
+    const names = new Set([...this.#groups.values()].map((group) => group.name));
+    let number = 1;
+    while (names.has(`グループ ${number}`)) number++;
+    return `グループ ${number}`;
+  }
+
+  #dropEmptyGroups() {
+    const used = new Set(this.items.map((item) => item.groupId));
+    for (const id of this.#groups.keys()) if (!used.has(id)) this.#groups.delete(id);
   }
 
   /** すべての画像を囲む範囲。1枚もなければ null。 */

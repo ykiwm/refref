@@ -3,6 +3,8 @@
 import { Board } from './board.js';
 import { setUpBoardsDialog } from './boards-dialog.js';
 import { Camera } from './camera.js';
+import { GroupTools } from './group-tools.js';
+import { contentBounds, headerSpace } from './group-view.js';
 import { importFiles } from './importer.js';
 import { attachInput } from './input.js';
 import { Pictures } from './pictures.js';
@@ -35,6 +37,12 @@ const camera = new Camera();
 const selection = new Selection(board);
 const pictures = new Pictures();
 const renderer = new Renderer(canvas);
+const groupTools = new GroupTools({
+  palette: $('#group-palette'),
+  nameInput: $('#group-name'),
+  board,
+  camera,
+});
 const zoomBar = new ZoomBar({ slider: $('#zoom-slider'), label: $('#zoom-label'), camera });
 const workspace = new Workspace({
   board,
@@ -50,6 +58,7 @@ const workspace = new Workspace({
 function refresh() {
   renderer.draw(camera, board, selection, pictures);
   zoomBar.show(camera.scale);
+  groupTools.place();
   const { items, groupId } = selection;
   multiButton.setAttribute('aria-pressed', selection.isMulti);
   groupButton.textContent = groupId ? 'グループ解除' : 'グループ化';
@@ -83,11 +92,12 @@ function notify(text, { stay = false } = {}) {
 function showArea(bounds, maxScale) {
   // 下のボタンに画像が隠れないよう、その上までを使う
   const bottom = controls.getBoundingClientRect().top;
+  const top = FIT_MARGIN + headerSpace(board);
   const area = {
     x: FIT_MARGIN,
-    y: FIT_MARGIN,
+    y: top,
     width: Math.max(1, camera.width - FIT_MARGIN * 2),
-    height: Math.max(1, bottom - FIT_MARGIN * 2),
+    height: Math.max(1, bottom - FIT_MARGIN - top),
   };
   camera.fit(bounds, area, maxScale);
 }
@@ -147,7 +157,7 @@ function toggleGroup() {
   } else {
     board.group(items);
     selection.setMulti(false);
-    notify(`${items.length}枚をグループにしました。`);
+    notify(`${items.length}枚をグループにしました。名前を2回続けて押すと、書き直せます。`);
   }
 }
 
@@ -163,15 +173,16 @@ fileInput.addEventListener('change', () => {
   addFiles(files);
 });
 fitButton.addEventListener('click', () => {
-  const bounds = board.bounds();
+  const bounds = contentBounds(board);
   if (bounds) showArea(bounds);
 });
 multiButton.addEventListener('click', toggleMulti);
 groupButton.addEventListener('click', toggleGroup);
 deleteButton.addEventListener('click', deleteSelected);
 window.addEventListener('keydown', (event) => {
-  // 一覧で名前を書き直しているときの Delete で、画像が消えないようにする
-  if (event.key === 'Delete' && !boardsDialog.open) deleteSelected();
+  // 一覧を開いているときや、名前を書いているときの Delete で、画像が消えないようにする
+  if (event.key !== 'Delete' || boardsDialog.open || event.target.matches('[type="text"]')) return;
+  deleteSelected();
 });
 setUpBoardsDialog({ dialog: boardsDialog, openButton: boardsButton, workspace, notify });
 
@@ -199,7 +210,7 @@ function onChange() {
 }
 
 onResize();
-attachInput({ canvas, camera, board, selection });
+attachInput({ canvas, camera, board, selection, groupTools });
 board.onChange = onChange;
 camera.onChange = onChange;
 selection.onChange = requestRefresh; // 何を選んでいるかは保存しない

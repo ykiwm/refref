@@ -9,6 +9,7 @@
 
 import { contains } from './board.js';
 import { cornerAt, resizeRect } from './handles.js';
+import { hitTest } from './hit-test.js';
 
 // slop  … この長さより動いたら「なぞった」とみなす（画面座標）
 // reach … 持ち手に反応する範囲（画面座標）。指は太いので広めにとる
@@ -31,10 +32,10 @@ const DOUBLE_TAP_TIME = 400;
 // 画像はこれより小さくできない（長いほうの辺の長さ・ボード座標）
 const MIN_SIDE = 8;
 
-export function attachInput({ canvas, camera, board, selection }) {
+export function attachInput({ canvas, camera, board, selection, groupTools }) {
   const pointers = new Map(); // 今触れている指など：pointerId → 画面座標
   let gesture = null; // 今している操作
-  let lastTap = { item: null, time: -Infinity };
+  let lastTap = { target: null, time: -Infinity }; // 直前に軽く押した画像かグループ
 
   canvas.addEventListener('pointerdown', onDown);
   canvas.addEventListener('pointermove', onMove);
@@ -44,7 +45,8 @@ export function attachInput({ canvas, camera, board, selection }) {
 
   // ブラウザが元から持っている動きを止める
   canvas.addEventListener('mousedown', (event) => {
-    if (event.button === 1) event.preventDefault(); // ホイールボタンの自動スクロール
+    // ホイールボタンの自動スクロールと、開いたばかりの名前の入力欄が閉じてしまうのを防ぐ
+    event.preventDefault();
   });
   window.addEventListener('contextmenu', (event) => {
     if (!event.target.closest('input[type="text"]')) event.preventDefault(); // 長押しメニュー
@@ -55,6 +57,7 @@ export function attachInput({ canvas, camera, board, selection }) {
     const isMiddle = event.button === 1;
     if (event.button !== 0 && !isMiddle) return;
 
+    document.activeElement?.blur(); // 名前を書いている途中なら、そこで決定する
     canvas.setPointerCapture(event.pointerId);
     const point = pointOf(event);
     pointers.set(event.pointerId, point);
@@ -140,6 +143,9 @@ export function attachInput({ canvas, camera, board, selection }) {
       if (corner) return { kind: 'resize', corner };
       const boardPoint = camera.toBoard(point);
       if (items.some((item) => contains(item, boardPoint))) return { kind: 'move' };
+      // 選んでいるグループは、台紙や見出しをつかんでも動かせる
+      const { group } = hitTest(board, camera, point) ?? {};
+      if (group && selection.hasGroup(group)) return { kind: 'move' };
     }
     return { kind: selection.isMulti || withShift ? 'area' : 'pan' };
   }
@@ -202,19 +208,30 @@ export function attachInput({ canvas, camera, board, selection }) {
   }
 
   function tap({ start, target, withShift }, time) {
-    const item = board.itemAt(camera.toBoard(start));
-    const isDouble = item && item === lastTap.item && time - lastTap.time < DOUBLE_TAP_TIME;
-    lastTap = { item, time };
+    const hit = hitTest(board, camera, start);
+    const tapped = hit && (hit.item ?? hit.group);
+    const isDouble = hit && tapped === lastTap.target && time - lastTap.time < DOUBLE_TAP_TIME;
+    lastTap = { target: tapped, time };
 
-    if (!item) {
+    if (!hit) {
       // 持ち手は枠の外側にもはみ出しているので、そこを押しただけでは選択を外さない。
       // Shiftキーで選び足している途中の押しまちがいでも外さない
       if (target.kind !== 'resize' && !withShift) selection.clear();
-    } else if (selection.isMulti || withShift) {
+      return;
+    }
+    if (hit.kind === 'swatch') {
+      groupTools.openPalette(hit.group.id);
+      return;
+    }
+
+    const item = hit.item ?? board.membersOf(hit.group.id)[0];
+    if (selection.isMulti || withShift) {
       selection.toggle(item);
-    } else if (isDouble && item.groupId) {
+    } else if (isDouble && hit.kind === 'name') {
+      groupTools.startNaming(hit.group.id);
+    } else if (isDouble && hit.kind === 'item' && item.groupId) {
       selection.selectSolo(item);
-    } else if (!(selection.isSolo && selection.has(item))) {
+    } else if (!(hit.kind === 'item' && selection.isSolo && selection.has(item))) {
       selection.select(item);
     }
   }
@@ -252,6 +269,10 @@ export function attachInput({ canvas, camera, board, selection }) {
   }
 
   function showCursor(point, withShift) {
+    if (hitTest(board, camera, point)?.kind === 'swatch') {
+      canvas.style.cursor = 'pointer';
+      return;
+    }
     const { kind, corner } = targetAt(point, FEEL.mouse.reach, withShift);
     canvas.style.cursor = { resize: corner?.cursor, move: 'move', area: 'crosshair', pan: 'default' }[kind];
   }

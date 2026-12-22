@@ -33,6 +33,11 @@ export class Selection {
     return rest.every((item) => item.groupId === first.groupId) ? first.groupId : null;
   }
 
+  /** そのグループの全部を選んでいるか。 */
+  hasGroup(group) {
+    return !this.isSolo && this.items.some((item) => item.groupId === group.id);
+  }
+
   has(item) {
     return this.#ids.has(item.id);
   }

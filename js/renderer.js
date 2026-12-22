@@ -1,11 +1,13 @@
 // 描画：カメラとボードの今の状態を、画面の canvas に描く。
 
 import { boundsOf } from './board.js';
+import { headerOf, panelOf, textColorOn } from './group-view.js';
 import { CORNERS, cornerPoint } from './handles.js';
 
 const FRAME_COLOR = '#4db2ff';
 const AREA_COLOR = 'rgb(77 178 255 / 20%)';
 const MEMBER_LINE = 5; // まとめて選んだ画像の、1枚ずつの縁の太さ
+const SWATCH_COLORS = ['#e5554f', '#f2c230', '#4fb356', '#4a8fe7'];
 const HANDLE_SIZE = 14;
 
 // 絵の1ドットが画面でこの大きさ以上になったら、ぼかさずくっきり描く
@@ -35,6 +37,10 @@ export class Renderer {
     context.fillStyle = this.background;
     context.fillRect(0, 0, this.width, this.height);
 
+    // 台紙はすべての画像より奥に敷く。グループでない画像を隠してしまわないように
+    const { groups } = board;
+    for (const group of groups) this.#drawPanel(camera.rectToScreen(panelOf(board, group)), group);
+
     pictures.beginFrame();
     for (const item of board.items) {
       const rect = camera.rectToScreen(item);
@@ -44,6 +50,11 @@ export class Renderer {
       else this.#drawMissing(rect);
     }
     pictures.endFrame();
+
+    for (const group of groups) {
+      const header = headerOf(board, group, camera);
+      if (header && this.#isVisible(header.rect)) this.#drawHeader(header, group);
+    }
 
     this.#drawSelection(camera, board, selection);
   }
@@ -72,6 +83,52 @@ export class Renderer {
 
   #isVisible({ x, y, width, height }) {
     return x < this.width && y < this.height && x + width > 0 && y + height > 0;
+  }
+
+  #drawPanel(rect, { color }) {
+    if (!this.#isVisible(rect)) return;
+    this.context.fillStyle = color;
+    this.context.fillRect(rect.x, rect.y, rect.width, rect.height);
+  }
+
+  #drawHeader({ rect, swatch, name, fontSize }, group) {
+    const { context } = this;
+    const textColor = textColorOn(group.color);
+    context.save();
+    context.beginPath();
+    // 台紙に1ピクセル重ねる（ぴったり並べると、境目にうっすら線が見えるため）
+    context.roundRect(rect.x, rect.y, rect.width, rect.height + 1, [8, 8, 0, 0]);
+    context.clip(); // 長い名前が、帯の外へはみ出さないように
+    context.fillStyle = group.color;
+    context.fill();
+
+    this.#drawSwatch(swatch, textColor);
+
+    context.fillStyle = textColor;
+    context.font = `600 ${fontSize}px system-ui, sans-serif`;
+    context.textBaseline = 'middle';
+    context.fillText(group.name, name.x, name.y + name.height / 2);
+    context.restore();
+  }
+
+  // 色を選ぶボタン。押すと色が選べると分かるよう、4色に塗り分けた丸にする
+  #drawSwatch(rect, ringColor) {
+    const { context } = this;
+    const x = rect.x + rect.width / 2;
+    const y = rect.y + rect.height / 2;
+    const radius = rect.height * 0.28;
+    SWATCH_COLORS.forEach((color, i) => {
+      context.beginPath();
+      context.moveTo(x, y);
+      context.arc(x, y, radius, (i * Math.PI) / 2, ((i + 1) * Math.PI) / 2);
+      context.fillStyle = color;
+      context.fill();
+    });
+    context.beginPath();
+    context.arc(x, y, radius, 0, Math.PI * 2);
+    context.lineWidth = 2;
+    context.strokeStyle = ringColor;
+    context.stroke();
   }
 
   #drawPicture({ bitmap, isOriginal }, rect) {

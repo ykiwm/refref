@@ -206,6 +206,45 @@ button:active:not(:disabled) {
   pointer-events: none;
 }
 
+/* ---- グループの色の一覧と、名前の入力欄 ---- */
+
+#group-palette {
+  position: fixed;
+  display: grid;
+  grid-template-columns: repeat(5, 44px);
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--bar);
+  box-shadow: 0 4px 20px rgb(0 0 0 / 50%);
+}
+
+#group-palette button {
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid var(--track);
+}
+
+#group-palette button[aria-pressed='true'] {
+  outline: 3px solid var(--text);
+  outline-offset: 1px;
+}
+
+#group-name {
+  position: fixed;
+  width: 240px;
+  height: 40px;
+  padding: 0 10px;
+  border: 2px solid var(--focus);
+  border-radius: 8px;
+  background: var(--canvas);
+  color: inherit;
+  font: 600 16px/1 system-ui, sans-serif;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 /* ---- ボードの一覧 ---- */
 
 #boards-dialog {

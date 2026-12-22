@@ -1,7 +1,7 @@
 // 保存場所：ブラウザの中の保管庫（IndexedDB）への読み書き。
 //
 //   boards   … ボード1枚ごとの記録
-//              { id, name, items, view, revision, updatedAt }
+//              { id, name, items, groups, view, revision, updatedAt }
 //   pictures … 画像ファイルの中身
 //              { id（item と同じ）, boardId, blob, width, height, thumb, preview }
 //              blob は元の画像、thumb と preview は縮小版（pictures.js）。

@@ -101,6 +101,7 @@ export class Workspace {
     const record = {
       ...this.current,
       items: this.board.items.map((item) => ({ ...item })),
+      groups: this.board.groups.map((group) => ({ ...group })),
       view: this.camera.view,
     };
     try {
@@ -135,7 +136,7 @@ export class Workspace {
 
     this.current = { id: record.id, name: record.name, revision: record.revision };
     this.pictures.replace(pictures);
-    this.board.replace(record.items);
+    this.board.replace(record.items, record.groups);
     this.selection.clear();
     this.camera.view = record.view;
     this.#dirty = false; // 開いただけなので、保存し直す必要はない
