@@ -1,0 +1,66 @@
+// 描画：カメラとボードの今の状態を、画面の canvas に描く。
+
+import { CORNERS, cornerPoint } from './handles.js';
+
+const FRAME_COLOR = '#4db2ff';
+const HANDLE_SIZE = 14;
+
+// 絵の1ドットが画面でこの大きさ以上になったら、ぼかさずくっきり描く
+const CRISP_FROM = 3;
+
+export class Renderer {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.context = canvas.getContext('2d', { alpha: false });
+    this.background = getComputedStyle(document.body).backgroundColor;
+    this.width = 0;
+    this.height = 0;
+  }
+
+  /** canvas の細かさを、画面の大きさと解像度に合わせる。 */
+  resize() {
+    this.pixelRatio = window.devicePixelRatio || 1;
+    this.width = this.canvas.clientWidth;
+    this.height = this.canvas.clientHeight;
+    this.canvas.width = Math.round(this.width * this.pixelRatio);
+    this.canvas.height = Math.round(this.height * this.pixelRatio);
+  }
+
+  draw(camera, board, pictures) {
+    const { context } = this;
+    context.setTransform(this.pixelRatio, 0, 0, this.pixelRatio, 0, 0);
+    context.fillStyle = this.background;
+    context.fillRect(0, 0, this.width, this.height);
+
+    for (const item of board.items) {
+      const source = pictures.get(item.id);
+      if (source) this.#drawPicture(source, camera.rectToScreen(item));
+    }
+
+    if (board.selected) this.#drawFrame(camera.rectToScreen(board.selected));
+  }
+
+  #drawPicture(source, rect) {
+    const { context } = this;
+    context.imageSmoothingEnabled = rect.width / source.width < CRISP_FROM;
+    context.imageSmoothingQuality = 'medium';
+    context.drawImage(source, rect.x, rect.y, rect.width, rect.height);
+  }
+
+  // 枠と持ち手は、拡大率に関係なくいつも同じ太さ・大きさで描く
+  #drawFrame(rect) {
+    const { context } = this;
+    context.lineWidth = 2;
+    context.strokeStyle = FRAME_COLOR;
+    context.strokeRect(rect.x, rect.y, rect.width, rect.height);
+
+    context.fillStyle = '#fff';
+    for (const corner of CORNERS) {
+      const at = cornerPoint(rect, corner);
+      const left = at.x - HANDLE_SIZE / 2;
+      const top = at.y - HANDLE_SIZE / 2;
+      context.fillRect(left, top, HANDLE_SIZE, HANDLE_SIZE);
+      context.strokeRect(left, top, HANDLE_SIZE, HANDLE_SIZE);
+    }
+  }
+}
