@@ -17,6 +17,8 @@ export async function importFiles(files, board, pictures, onProgress) {
   for (const [index, file] of files.entries()) {
     onProgress(index + 1, files.length);
     try {
+      // 動画などの大きなファイルを、むだに読み込まないようにする（種類が不明なら試す）
+      if (file.type && !file.type.startsWith('image/')) throw new Error('画像ではない');
       // 選んだファイルは後から読めなくなることがあるので、中身を先に写し取る
       const blob = new Blob([await file.arrayBuffer()], { type: file.type });
       loaded.push(await decodePicture(blob));

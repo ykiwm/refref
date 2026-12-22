@@ -89,7 +89,7 @@ async function addFiles(files) {
     const { area, failed } = await importFiles(files, board, pictures, (done, total) =>
       notify(`読み込み中… ${done} / ${total}`, { stay: true }),
     );
-    notify(failed ? `${failed}枚は、読み込めない形式の画像でした。` : '');
+    notify(failed ? `${failed}枚は、画像として読み込めませんでした。` : '');
     if (area) {
       showArea(area, 1);
       await workspace.flush();
@@ -107,6 +107,11 @@ function deleteSelected() {
   board.remove(id);
   pictures.delete(id);
 }
+
+// Androidでは、画像だけを求めると写真専用の選択画面が開き、フォルダから探せない。
+// 画像以外（PDF）も混ぜて求めると、ふつうのファイル選択が開く。
+// PDFを選んでも、importer.js が読み込まずに断る
+if (/Android/.test(navigator.userAgent)) fileInput.accept = 'image/*,application/pdf';
 
 addButton.addEventListener('click', () => fileInput.click());
 fileInput.addEventListener('change', () => {
